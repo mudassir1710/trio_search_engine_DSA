@@ -29,7 +29,7 @@ public:
 
     // Saves the lexicon: one line per word, "word<TAB>id".
     void save(const std::string& path) const {
-        std::ofstream out(path);
+        std::ofstream out(path, std::ios::binary);
         for (size_t id = 0; id < words_.size(); id++) {
             out << words_[id] << '\t' << id << '\n';
         }
