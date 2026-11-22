@@ -2,3 +2,16 @@ data/
 *.exe
 *.zip
 lexicon.txt
+
+# Compiled C++ programs
+*.o
+*.obj
+
+# Generated index directories
+output_*/
+output_fixed/
+output_test*/
+
+# Local full-scale datasets
+data/full/
+data/raw/
