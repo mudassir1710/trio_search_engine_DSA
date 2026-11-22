@@ -74,6 +74,8 @@ It must print `OK` three times.
 
 Result on a Windows laptop: **97,000 papers indexed, 137,923 unique words, about 47 seconds**.
 
+Output sizes for the full subset: `documents.jsonl` 170.3 MB, `document_offsets.tsv` 1.4 MB, `forward_index.tsv` 64.7 MB, `inverted_index.tsv` 188.1 MB, `lexicon.txt` 1.9 MB.
+
 ## Output files
 
 | File | Contents |
