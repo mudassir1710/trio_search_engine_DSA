@@ -23,7 +23,7 @@ struct Posting {
 };
 
 std::ofstream openOutput(const fs::path& path) {
-    std::ofstream file(path);
+    std::ofstream file(path, std::ios::binary);
     file.exceptions(std::ios::failbit | std::ios::badbit);
     return file;
 }
@@ -91,6 +91,7 @@ void buildInverted(const fs::path& directory, std::size_t lexiconSize, int docum
 void buildIndexes(std::istream& input, const fs::path& directory) {
     auto forward = openOutput(directory / "forward_index.tsv");
     auto documents = openOutput(directory / "documents.jsonl");
+    auto offsets = openOutput(directory / "document_offsets.tsv");
     Lexicon lexicon;
     std::unordered_set<std::string> arxivIds;
     std::string line;
@@ -115,6 +116,7 @@ void buildIndexes(std::istream& input, const fs::path& directory) {
             writeField(forward, lexicon, abstract);
             forward << '\n';
             paper["doc_id"] = docId;
+            offsets << docId << '\t' << static_cast<long long>(documents.tellp()) << '\n'; 
             documents << paper.dump() << '\n';
             ++docId;
         } catch (const std::exception& error) {
@@ -130,6 +132,7 @@ void buildIndexes(std::istream& input, const fs::path& directory) {
     }
     forward.close();
     documents.close();
+    offsets.close();
     lexicon.save((directory / "lexicon.txt").string());
     buildInverted(directory, lexicon.size(), docId);
     std::cout << "Papers indexed: " << docId << "\nUnique words: " << lexicon.size() << '\n';
