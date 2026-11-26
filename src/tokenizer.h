@@ -1,33 +1,45 @@
+
 #pragma once
-#include <cctype>
+
+#include <iostream>
 #include <string>
 #include <vector>
+#include <cctype>
 
-// Turns text into a list of lowercase words.
-// Example: "Deep-Learning, 2024!" -> ["deep", "learning", "2024"]
-inline std::vector<std::string> tokenize(const std::string& text) {
-    const size_t MIN_LEN = 2;    // shorter words are dropped
-    const size_t MAX_LEN = 30;   // longer "words" are dropped (usually junk)
+using namespace std;
 
-    std::vector<std::string> tokens;  // the finished words
-    std::string current;              // the word we are building right now
+vector<string> tokenize(string text)
+{
+    vector<string> words;
 
-    // Helper: save the current word if its length is acceptable, then reset it.
-    auto finishWord = [&]() {
-        if (current.size() >= MIN_LEN && current.size() <= MAX_LEN) {
-            tokens.push_back(current);
+    string currentWord = "";
+
+    for (int i = 0; i < text.length(); i++)
+    {
+        char ch = text[i];
+
+        if (isalnum((unsigned char)ch))
+        {
+            currentWord += tolower((unsigned char)ch);
         }
-        current.clear();
-    };
+        else
+        {
+            if (currentWord.length() >= 2 &&
+                currentWord.length() <= 30)
+            {
+                words.push_back(currentWord);
+            }
 
-    for (unsigned char c : text) {
-        if (std::isalnum(c)) {                              // letter or digit
-            current += static_cast<char>(std::tolower(c));  // add it, lowercased
-        } else {                                            // anything else ends a word
-            finishWord();
+            currentWord = "";
         }
     }
-    finishWord();  // the text may end without a separator, so save the last word
 
-    return tokens;
+    // Save the last word if the text ends without punctuation
+    if (currentWord.length() >= 2 &&
+        currentWord.length() <= 30)
+    {
+        words.push_back(currentWord);
+    }
+
+    return words;
 }
