@@ -1,41 +1,72 @@
+
 #pragma once
+
+#include <iostream>
 #include <fstream>
 #include <string>
-#include <unordered_map>
 #include <vector>
+#include <unordered_map>
 
-// The lexicon gives every unique word a unique number (its word_id).
-class Lexicon {
+using namespace std;
+
+class Lexicon
+{
+private:
+
+    unordered_map<string, int> wordToId;
+
+    vector<string> idToWord;
+
 public:
-    // Returns the word's id. If the word is new, it gets the next free number.
-    int getOrAdd(const std::string& word) {
-        auto it = wordToId_.find(word);
-        if (it != wordToId_.end()) {
-            return it->second;               // already known
+
+    // Find an existing word or add a new word
+    int getOrAdd(string word)
+    {
+        // Check whether the word already exists
+        if (wordToId.find(word) != wordToId.end())
+        {
+            return wordToId[word];
         }
-        int id = static_cast<int>(words_.size());
-        wordToId_[word] = id;                // remember word -> id
-        words_.push_back(word);              // remember id -> word
+
+        // Give the new word the next available ID
+        int id = idToWord.size();
+
+        // Store word and its ID
+        wordToId[word] = id;
+
+        // Store word at its corresponding position
+        idToWord.push_back(word);
+
         return id;
     }
 
-    // Returns the id, or -1 if the word is not in the lexicon.
-    int find(const std::string& word) const {
-        auto it = wordToId_.find(word);
-        return it == wordToId_.end() ? -1 : it->second;
-    }
-
-    size_t size() const { return words_.size(); }
-
-    // Saves the lexicon: one line per word, "word<TAB>id".
-    void save(const std::string& path) const {
-        std::ofstream out(path, std::ios::binary);
-        for (size_t id = 0; id < words_.size(); id++) {
-            out << words_[id] << '\t' << id << '\n';
+    // Find the ID of an existing word
+    int find(string word)
+    {
+        if (wordToId.find(word) != wordToId.end())
+        {
+            return wordToId[word];
         }
+
+        return -1;
     }
 
-private:
-    std::unordered_map<std::string, int> wordToId_;  // fast lookup by word
-    std::vector<std::string> words_;                 // words_[id] = the word
+    // Return total number of unique words
+    int size()
+    {
+        return idToWord.size();
+    }
+
+    // Save lexicon into a file
+    void save(string filename)
+    {
+        ofstream file(filename);
+
+        for (int i = 0; i < idToWord.size(); i++)
+        {
+            file << idToWord[i] << "\t" << i << endl;
+        }
+
+        file.close();
+    }
 };
