@@ -15,7 +15,7 @@ class ForwardIndex
 {
 public:
 
-    // Write one field (title or abstract) into the index
+    // Write  title or abstract into the index
     void writeField(ofstream& file,
                     string text,
                     Lexicon& lexicon)
@@ -42,16 +42,16 @@ public:
                      string abstractText,
                      Lexicon& lexicon)
     {
-        // Write document ID
+       
         file << docId;
 
-        // Write title words
+        
         writeField(file, title, lexicon);
 
-        // Write abstract words
+        
         writeField(file, abstractText, lexicon);
 
-        // Move to next line for next document
+        
         file << endl;
     }
 };
