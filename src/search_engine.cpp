@@ -5,19 +5,26 @@
 #include <string>
 #include <unordered_map>
 #include <filesystem>
+#include <vector>
 
 #include "tokenizer.h"
+#include "third_party/json.hpp"
 
 using namespace std;
+using json = nlohmann::json;
+
 namespace fs = std::filesystem;
 
-// Must be the same value used in build_barrels.cpp
 const int WORDS_PER_BARREL = 1000;
 
 
-// Load all words and their IDs from lexicon.txt
-bool loadLexicon(string filename,
-                 unordered_map<string, int>& wordToId)
+// --------------------------------------------------
+// STEP 1: LOAD LEXICON
+// --------------------------------------------------
+
+bool loadLexicon(
+    string filename,
+    unordered_map<string, int>& wordToId)
 {
     ifstream file(filename);
 
@@ -48,21 +55,132 @@ bool loadLexicon(string filename,
 }
 
 
-// Search for one word inside its barrel
-void searchWord(string word,
-                int wordId,
-                string barrelFolder)
+// --------------------------------------------------
+// STEP 2: LOAD DOCUMENT OFFSETS
+// --------------------------------------------------
+
+bool loadOffsets(
+    string filename,
+    unordered_map<int, long long>& documentOffsets)
 {
-    // Calculate which barrel contains this word
+    ifstream file(filename);
+
+    if (!file)
+    {
+        cout << "Cannot open document offsets file.\n";
+        return false;
+    }
+
+    int docId;
+    long long offset;
+
+    while (file >> docId >> offset)
+    {
+        documentOffsets[docId] = offset;
+    }
+
+    file.close();
+
+    return true;
+}
+
+
+// --------------------------------------------------
+// STEP 3: RETRIEVE ACTUAL PAPER
+// --------------------------------------------------
+
+void retrieveDocument(
+    int docId,
+    unordered_map<int, long long>& documentOffsets,
+    ifstream& documents)
+{
+    // Check whether this document ID exists
+    auto it = documentOffsets.find(docId);
+
+    if (it == documentOffsets.end())
+    {
+        cout << "Document offset not found.\n";
+        return;
+    }
+
+    // Get the document's byte position
+    long long offset = it->second;
+
+    // Move directly to that position
+    documents.clear();
+
+    documents.seekg(offset, ios::beg);
+
+    if (!documents)
+    {
+        cout << "Cannot access document position.\n";
+        return;
+    }
+
+    // Read the complete JSON line
+    string line;
+
+    if (!getline(documents, line))
+    {
+        cout << "Cannot read document.\n";
+        return;
+    }
+
+    // Convert JSON text into a JSON object
+    try
+    {
+        json paper = json::parse(line);
+
+        cout << "\n----------------------------------\n";
+
+        cout << "DOCUMENT ID: " << docId << '\n';
+
+        cout << "\nTITLE:\n";
+        cout << paper.value("title", string("Unknown")) << '\n';
+
+        cout << "\nAUTHORS:\n";
+        cout << paper.value("authors", string("Unknown")) << '\n';
+
+        cout << "\nABSTRACT:\n";
+        cout << paper.value("abstract", string("Unknown")) << '\n';
+
+        cout << "\nCATEGORIES:\n";
+        cout << paper.value("categories", string("Unknown")) << '\n';
+
+        cout << "\nDOI:\n";
+        cout << paper.value("doi", string("Not available")) << '\n';
+
+        cout << "\nARXIV ID:\n";
+        cout << paper.value("id", string("Unknown")) << '\n';
+
+        cout << "----------------------------------\n";
+    }
+    catch (const exception& error)
+    {
+        cout << "Error reading JSON: " << error.what() << '\n';
+    }
+}
+
+
+// --------------------------------------------------
+// STEP 4: SEARCH INSIDE A BARREL
+// --------------------------------------------------
+
+void searchWord(
+    string word,
+    int wordId,
+    string barrelFolder,
+    unordered_map<int, long long>& documentOffsets,
+    ifstream& documents)
+{
+    // Calculate barrel number
     int barrelNumber = wordId / WORDS_PER_BARREL;
 
-    // Construct the barrel filename
     string filename =
         "barrel_" + to_string(barrelNumber) + ".tsv";
 
     fs::path path = fs::path(barrelFolder) / filename;
 
-    // Open the required barrel
     ifstream file(path);
 
     if (!file)
@@ -71,15 +189,16 @@ void searchWord(string word,
         return;
     }
 
-    cout << "\nResults for: " << word << '\n';
+    cout << "\nSearching for: " << word << '\n';
+
     cout << "Word ID: " << wordId << '\n';
-    cout << "Barrel: " << filename << "\n\n";
+
+    cout << "Barrel: " << filename << '\n';
 
     string line;
 
     int totalResults = 0;
 
-    // Read the barrel line by line
     while (getline(file, line))
     {
         stringstream row(line);
@@ -98,65 +217,101 @@ void searchWord(string word,
             continue;
         }
 
-        // Barrel is sorted by word ID.
-        // If we have passed the required word, stop.
+        // Since the barrel is sorted,
+        // we can stop after passing our word ID.
         if (rowWordId > wordId)
         {
             break;
         }
 
-        // Check whether this posting belongs to our word
         if (rowWordId == wordId)
         {
-            cout << "Document ID: " << docId << '\n';
+            totalResults++;
+
+            cout << "\nMatching document found!\n";
 
             cout << "Title frequency: "
                  << titleCount << '\n';
 
             cout << "Abstract frequency: "
-                 << abstractCount << "\n\n";
+                 << abstractCount << '\n';
 
-            totalResults++;
+            // Retrieve the actual research paper
+            retrieveDocument(
+                docId,
+                documentOffsets,
+                documents
+            );
         }
     }
 
     file.close();
 
-    cout << "Total documents found: "
+    cout << "\nTotal documents found: "
          << totalResults << '\n';
 }
 
 
+// --------------------------------------------------
+// STEP 5: MAIN FUNCTION
+// --------------------------------------------------
+
 int main(int argc, char* argv[])
 {
-    // Check command-line arguments
-    if (argc != 3)
+    if (argc != 5)
     {
-        cout << "Usage: search_engine LEXICON_FILE BARREL_FOLDER\n";
+        cout << "Usage:\n";
+
+        cout << "search_engine LEXICON OFFSETS "
+             << "DOCUMENTS BARREL_FOLDER\n";
+
         return 1;
     }
 
     string lexiconFile = argv[1];
-    string barrelFolder = argv[2];
+    string offsetsFile = argv[2];
+    string documentsFile = argv[3];
+    string barrelFolder = argv[4];
 
-    // Store word -> word ID mappings
-    unordered_map<string, int> wordToId;
 
     // Load lexicon
+    unordered_map<string, int> wordToId;
+
     if (!loadLexicon(lexiconFile, wordToId))
     {
         return 1;
     }
 
+
+    // Load document offsets
+    unordered_map<int, long long> documentOffsets;
+
+    if (!loadOffsets(offsetsFile, documentOffsets))
+    {
+        return 1;
+    }
+
+
+    // Open document store in binary mode
+    ifstream documents(documentsFile, ios::binary);
+
+    if (!documents)
+    {
+        cout << "Cannot open documents file.\n";
+        return 1;
+    }
+
+
     cout << "Search Engine Ready!\n";
 
-    // Take query from user
     string query;
 
     cout << "\nEnter your search query: ";
+
     getline(cin, query);
 
-    // Convert query into lowercase tokens
+
+    // Tokenize query
     vector<string> words = tokenize(query);
 
     if (words.empty())
@@ -165,27 +320,32 @@ int main(int argc, char* argv[])
         return 0;
     }
 
-    // Search each query word independently
+
+    // Search every query word
     for (int i = 0; i < words.size(); i++)
     {
         string word = words[i];
 
-        // Find the word in the lexicon
         auto it = wordToId.find(word);
 
         if (it == wordToId.end())
         {
-            cout << "\nWord not found in lexicon: "
-                 << word << '\n';
-
+            cout << "\nWord not found: " << word << '\n';
             continue;
         }
 
         int wordId = it->second;
 
-        // Search its barrel
-        searchWord(word, wordId, barrelFolder);
+        searchWord(
+            word,
+            wordId,
+            barrelFolder,
+            documentOffsets,
+            documents
+        );
     }
+
+    documents.close();
 
     return 0;
 }
