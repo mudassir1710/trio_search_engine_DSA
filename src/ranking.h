@@ -159,8 +159,10 @@ bool loadPaperInformation(
             info.categories =
                 paper.value("categories", string(""));
 
-            info.journalRef =
-                paper.value("journal-ref", string(""));
+            info.journalRef = paper.contains("journal-ref") &&
+                              paper["journal-ref"].is_string()
+                    ? paper["journal-ref"].get<string>()
+                    : string("");
 
             info.versionCount = 0;
 
