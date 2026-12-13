@@ -1,8 +1,19 @@
 # Trio Search Engine
 
-A search engine built over 97,000 arXiv papers, for the CS-250 Data Structures and Algorithms semester project (NUST SEECS).
+A search engine built over 97,000 arXiv papers, for the CS-250 Data Structures and Algorithms semester project (NUST SEECS). Everything is stored in plain files (no database).
 
-**Deliverable 2** (this stage) builds the three core index structures: the **lexicon**, the **forward index** and the **inverted index**. All index data is stored in plain files (no database).
+**Team:** Mudassir Sheikh (`@mudassir1710`), Fatima Faizan (`@fatimafaizanfarooqi`), Noman Majeed (`@mmajeedbese25seecs`)
+
+## Project status
+
+| Component | Status |
+|---|---|
+| Tokenizer, lexicon, forward index, inverted index | Done (`build_indexes`) |
+| Barrels (size-balanced split, directory, seek-based loading, cache) | Done (`build_barrels`, `barrel_store.h`, with test and verifier) |
+| Multi-word search (all words must match) and ranking (BM25 + metadata) | Done as a console program (`search_engine`) |
+| Search connected to the new barrels, top-k results, pagination | In progress |
+| Autocomplete, semantic search, adding new documents | Planned |
+| Web server, web interface, deployment, benchmarks | Planned |
 
 ## Dataset
 
@@ -11,7 +22,7 @@ A search engine built over 97,000 arXiv papers, for the CS-250 Data Structures a
 - **Project subset:** 97,000 papers, built by `tools/make_subset.py`:
   - the paper's first category belongs to one of eight subject groups (Computer Science, Mathematics, Physics, Quantitative Biology, Quantitative Finance, Statistics, EESS, Economics),
   - title + abstract contain at least 65 words,
-  - papers are picked at random with a fixed seed (42), so the subset is repeatable.
+  - papers are chosen at random with a fixed seed (42), so the subset is repeatable.
 - **Median length** of the subset (title + abstract): 161 words.
 - The full dataset is **not** stored in this repository (too large). A 1,000-paper test sample is in `sample/sample_1000.json`.
 
@@ -19,93 +30,127 @@ A search engine built over 97,000 arXiv papers, for the CS-250 Data Structures a
 
 - **g++ 10 or newer** (C++17, uses `<filesystem>`). Tested with g++ 16.2 (MSYS2 UCRT64) on Windows.
 - **Python 3** (only for the helper scripts in `tools/`).
-- The libraries `nlohmann/json` and `cpp-httplib` are already included in `src/third_party/` (both are single header files, MIT licensed).
+- `nlohmann/json` and `cpp-httplib` are included in `src/third_party/` (single header files, MIT licensed).
 
 ## Folder layout
 
 ```
 src/
-  tokenizer.h        text -> lowercase words
-  lexicon.h          word <-> id table
-  build_indexes.cpp  builds lexicon, forward index, inverted index and document store
-  third_party/       json.hpp, httplib.h
+  tokenizer.h          text -> lowercase words
+  lexicon.h            word <-> id table
+  forward_index.h      writes the forward index
+  inverted_index.h     builds and saves the inverted index
+  build_indexes.cpp    builds lexicon, forward index and inverted index
+  barrel_store.h       barrel directory, seek-based loading, LRU cache
+  build_barrels.cpp    splits the inverted index into barrels
+  test_barrels.cpp     look up words in the barrels, and a small benchmark
+  verify_barrels.cpp   checks that barrels match the original inverted index
+  ranking.h            BM25 and metadata ranking
+  search_engine.cpp    console search: query -> ranked papers
+  third_party/         json.hpp, httplib.h
 tools/
-  make_subset.py     builds the 97,000-paper subset from the full arXiv file
-  check_offsets.py   checks that document_offsets.tsv points at the right documents
-sample/
-  sample_1000.json   1,000 test papers
-sample_output/       index files built from the 1,000-paper sample (for reference)
+  make_subset.py       builds the 97,000-paper subset from the full arXiv file
+  check_offsets.py     checks that document_offsets.tsv points at the right documents
+sample/                sample_1000.json (1,000 test papers)
+sample_output/         ready-made index files built from the sample (see "Output files")
+web/                   web interface (in progress)
 ```
 
-## Build and run (test on the sample)
+## Build and run
 
-From the project folder:
+Commands are for Windows PowerShell. On Linux or macOS, use `/` instead of `\` and drop `.exe`. **Output folders must not exist yet**, and we name them `output_...` so Git ignores them.
 
-```
-g++ -std=c++17 -O2 src/build_indexes.cpp -o build_indexes
-./build_indexes sample/sample_1000.json output_sample_run
-```
-
-On Windows PowerShell, use `src\build_indexes.cpp`, `-o build_indexes.exe` and `.\build_indexes.exe`.
-
-The output folder **must not already exist**; the program refuses to overwrite one and removes a half-written folder if anything fails.
-
-Expected output for the sample:
+### 1. Build the indexes (test on the 1,000-paper sample)
 
 ```
-Papers indexed: 1000
-Unique words: 13379
-Wrote indexes to "output_sample_run"
+g++ -std=c++17 -O2 src\build_indexes.cpp -o build_indexes.exe
+.\build_indexes.exe sample\sample_1000.json output_sample
 ```
 
-Check that the document offsets are correct:
+Expected: `Total documents: 1000` and `Unique words: 13379`.
+
+For the full 97,000-paper subset:
+
+1. Download the arXiv metadata file from Kaggle and place it at `data\arxiv-metadata-oai-snapshot.json`.
+2. `python tools\make_subset.py` (writes `data\arxiv_subset_97k.json`, takes a few minutes).
+3. `.\build_indexes.exe data\arxiv_subset_97k.json output_full`
+
+Expected: `Total documents: 97000` and `Unique words: 137923`.
+
+### 2. Build and check the barrels
 
 ```
-python tools/check_offsets.py output_sample_run
+g++ -std=c++17 -O2 src\build_barrels.cpp -o build_barrels.exe
+g++ -std=c++17 -O2 src\verify_barrels.cpp -o verify_barrels.exe
+g++ -std=c++17 -O2 src\test_barrels.cpp -o test_barrels.exe
+.\build_barrels.exe output_sample\inverted_index.tsv output_barrels_sample 200
+.\verify_barrels.exe output_barrels_sample output_sample\inverted_index.tsv
 ```
 
-It must print `OK` three times.
+The last argument of `build_barrels` is the target barrel size in KB (default 8192, i.e. 8 MB; 200 is used here so the small sample splits into several barrels). On the sample this creates 7 barrels, and `verify_barrels` must print `VERIFIED: 13379 words, 100565 postings checked, 0 mismatches`.
 
-## Run on the full 97,000-paper subset
+Look a word up (type a word, for example `shallow`; the lookup prints its word id, the number of papers and the first postings):
 
-1. Download the arXiv metadata file from Kaggle and place it at `data/arxiv-metadata-oai-snapshot.json`.
-2. Build the subset (takes a few minutes): `python tools/make_subset.py` (writes `data/arxiv_subset_97k.json`).
-3. Build the indexes: `./build_indexes data/arxiv_subset_97k.json output_full`
+```
+.\test_barrels.exe output_barrels_sample output_sample\lexicon.txt
+```
 
-Result on a Windows laptop: **97,000 papers indexed, 137,923 unique words, about 47 seconds**.
+Timing benchmark (2,000 random words, plus the 10 longest posting lists):
 
-Output sizes for the full subset: `documents.jsonl` 170.3 MB, `document_offsets.tsv` 1.4 MB, `forward_index.tsv` 64.7 MB, `inverted_index.tsv` 188.1 MB, `lexicon.txt` 1.9 MB.
+```
+.\test_barrels.exe output_barrels_sample output_sample\lexicon.txt bench
+```
+
+### 3. Search (console)
+
+```
+g++ -std=c++17 -O2 src\search_engine.cpp -o search_engine.exe
+.\search_engine.exe LEXICON OFFSETS DOCUMENTS BARREL_FOLDER
+```
+
+The program asks for a query and an optional arXiv category (for example `cs.AI`), then prints the ranked papers. `OFFSETS` is `document_offsets.tsv` and `DOCUMENTS` is `documents.jsonl`; ready-made copies for the sample are in `sample_output/`.
 
 ## Output files
 
 | File | Contents |
 |---|---|
 | `lexicon.txt` | One line per word: `word<TAB>word_id`. Ids are assigned in order of first appearance, starting at 0. |
-| `forward_index.tsv` | One line per paper. It starts with the paper's `doc_id`, followed by the words of its title and then of its abstract, each with its frequency and the position of its first occurrence. |
-| `inverted_index.tsv` | One line per (word, paper) pair: `word_id, doc_id, title_count, abstract_count, first_title_position, first_abstract_position`. Sorted by `word_id`, and by `doc_id` within a word. A position of `-1` means the word does not occur in that field. |
+| `forward_index.tsv` | One line per paper: `doc_id`, the number of title words, the title word ids in order, the number of abstract words, then the abstract word ids in order (all tab separated). |
+| `inverted_index.tsv` | One line per (word, paper): `word_id, doc_id, title_count, abstract_count, first_title_position, first_abstract_position`. Sorted by `word_id`, and by `doc_id` within a word. A position of `-1` means the word is not in that field. |
+| `barrel_N.tsv` | The inverted index cut into files of about the target size. One line per paper: `doc_id, title_count, abstract_count, first_title_position, first_abstract_position`. A word's lines are never split across two barrels. |
+| `barrel_directory.tsv` | One line per word: `word_id, barrel_no, byte_offset, byte_length, doc_count`. This small file is all that is kept in memory; a word's postings are read by jumping to `byte_offset` in its barrel. |
 | `documents.jsonl` | The document store: every original paper (one JSON object per line) plus its `doc_id`. |
-| `document_offsets.tsv` | `doc_id<TAB>byte offset` of that paper's line in `documents.jsonl`, so a single document can be read directly without scanning the file. |
+| `document_offsets.tsv` | `doc_id<TAB>byte offset` of the paper's line in `documents.jsonl`, so one paper can be read without scanning the file. |
 
-All files use plain `\n` line endings (written in binary mode), so they behave the same on Windows and Linux.
+`documents.jsonl` and `document_offsets.tsv` are currently provided as ready-made files in `sample_output/`; `build_indexes` does not write them yet (see "Known limitations").
 
 ## How it works
 
-1. **Tokenizer** (`tokenizer.h`): lowercases the text and treats every character that is not a letter or digit as a separator. Tokens shorter than 2 or longer than 30 characters are dropped. Common words such as "and" and "the" are kept, and no stemming is applied.
-2. **Lexicon**: every new word receives the next free integer id.
-3. **Forward index**: for each paper, the words of the title and of the abstract are counted separately, together with the position of the first occurrence in each.
-4. **Inverted index**: the forward index is read back and regrouped by word. Because papers are processed in increasing `doc_id` order, each word's list is already sorted by document, which multi-word search (list intersection) relies on.
-5. **Document store**: the original paper is saved with its `doc_id`, and its byte offset is recorded.
+1. **Tokenizer:** lowercases the text and treats every character that is not a letter or digit as a separator. Tokens shorter than 2 or longer than 30 characters are dropped. Common words such as "and" and "the" are kept, and no stemming is applied.
+2. **Lexicon:** every new word receives the next free integer id.
+3. **Forward index:** for each paper, the word ids of the title and of the abstract are written in order.
+4. **Inverted index:** for each word, the list of papers that contain it, with the title and abstract counts and the position of the first occurrence in each field. Papers are processed in increasing `doc_id` order, so each list is already sorted, which multi-word search relies on.
+5. **Barrels:** the inverted index is read once and cut into files of about 8 MB, starting a new file at a word boundary, so file sizes stay balanced even though a few very common words have huge lists. The directory records where each word starts. To read a word, the program jumps straight to its bytes, and a small LRU cache keeps recently used lists in memory. Files are written and read in binary mode, so byte offsets are exact on Windows and Linux.
+6. **Search:** the query is tokenized, each word is looked up in the lexicon and its postings are loaded. The paper lists are intersected (a paper must contain **all** query words, in any positions), and the matches are ranked.
+7. **Ranking:** a paper's score is
+   `0.70 x normalized BM25 + 0.10 x recency + 0.12 x category match + 0.05 x published + 0.03 x revisions`
+   - **BM25** (k1 = 1.2, b = 0.75) with the term frequency `2 x title_count + abstract_count`, so a title match counts double.
+   - **Recency** = `exp(-age_in_days / 3650)`, using the paper's `update_date`.
+   - **Category match** = 1 if the paper has the category the user typed, otherwise 0.
+   - **Published** = 1 if the paper has a journal reference.
+   - **Revisions** = `min(versions - 1, 5) / 5`.
 
-The builder checks its input: an empty or duplicate arXiv id, a line that is not valid JSON (reported with its line number), or an empty input file stops the build with a clear error.
+## Known limitations
 
-## Team and workflow
+- The console search reads barrels by the formula `word_id / 1000`, while `build_barrels` creates size-balanced barrels with a directory. Connecting `search_engine` to `BarrelStore` is the next task.
+- `build_indexes` does not yet write `documents.jsonl` and `document_offsets.tsv`.
+- The search program prints every matching paper (no top-10 limit or pagination), runs in the console only, and reads `documents.jsonl` once at start to load paper information.
+- Not started yet: autocomplete, semantic search, adding new documents, the web server and interface, deployment, and the performance benchmark of the whole engine.
 
-- `@mudassir1710`, `@fatimafaizanfarooqi`, `@mmajeedbese25seecs`
-- `main` always holds working code. Each piece of work is done on its own branch (`feature/...`) and merged through a pull request that a teammate reviews.
+## Team workflow
 
-## Coming next
-
-Barrels (splitting the inverted index into smaller files), single- and multi-word search, ranking, semantic search, autocomplete, the web interface, adding new documents, and deployment.
+- `main` always holds working code. Each piece of work is done on its own branch (`feature/...`) and merged through a pull request.
+- Generated folders (`output_*`) and the datasets (`data/`) are not committed.
 
 ## Credits and license
 
