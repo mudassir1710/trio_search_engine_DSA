@@ -36,7 +36,12 @@ public:
                  int docId,
                  bool isTitle,
                  int position)
-    {
+    {   // Make room for new word IDs (the lexicon grows while indexing)
+        if (wordId >= (int)index.size())
+        {
+            index.resize(wordId + 1);
+        }
+
         // Get the list of documents for this word
         vector<Posting>& documents = index[wordId];
 
