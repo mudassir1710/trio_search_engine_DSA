@@ -4,6 +4,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <algorithm>
 #include <filesystem>
@@ -68,12 +69,14 @@ bool loadOffsets(
 
 
 // STEP 3: Search the correct barrel for a word
-vector<Posting> getPostingsForWord(
+// Returns false only when the barrel cannot be opened.
+bool getPostingsForWord(
     int wordId,
-    const string& barrelFolder
+    const string& barrelFolder,
+    vector<Posting>& postings
 ) {
 
-    vector<Posting> postings;
+    postings.clear();
 
     int barrelNumber =
         wordId / WORDS_PER_BARREL;
@@ -85,10 +88,11 @@ vector<Posting> getPostingsForWord(
     ifstream file(filename);
 
     if (!file.is_open()) {
+
         cout << "Could not open barrel: "
              << filename << "\n";
 
-        return postings;
+        return false;
     }
 
     string line;
@@ -107,7 +111,11 @@ vector<Posting> getPostingsForWord(
         if (!(ss >> rowWordId >> docId
                  >> titleCount >> abstractCount
                  >> firstTitlePosition >> firstAbstractPosition)) {
-            continue;
+
+            cout << "Invalid posting row in: "
+                 << filename << "\n";
+
+            return false;
         }
 
         if (rowWordId == wordId) {
@@ -121,15 +129,19 @@ vector<Posting> getPostingsForWord(
             postings.push_back(p);
         }
         else if (rowWordId > wordId) {
+
+            // Barrel is sorted by word ID.
+            // No need to read the remaining rows.
             break;
         }
     }
 
-    return postings;
+    return true;
 }
 
 
 // STEP 4: Find common document IDs
+// Both inputs must be sorted by document ID.
 vector<int> intersectDocumentIDs(
     const vector<int>& first,
     const vector<Posting>& second
@@ -137,8 +149,8 @@ vector<int> intersectDocumentIDs(
 
     vector<int> result;
 
-    int i = 0;
-    int j = 0;
+    size_t i = 0;
+    size_t j = 0;
 
     while (i < first.size() && j < second.size()) {
 
@@ -150,9 +162,11 @@ vector<int> intersectDocumentIDs(
             j++;
         }
         else if (first[i] < second[j].docId) {
+
             i++;
         }
         else {
+
             j++;
         }
     }
@@ -161,7 +175,55 @@ vector<int> intersectDocumentIDs(
 }
 
 
-// STEP 5: Retrieve a complete paper
+// STEP 5: Display a JSON field safely
+// Handles strings, arrays, and missing fields.
+void displayField(
+    const json& paper,
+    const string& fieldName,
+    const string& defaultValue
+) {
+
+    cout << fieldName << ": ";
+
+    if (!paper.contains(fieldName) ||
+        paper[fieldName].is_null()) {
+
+        cout << defaultValue << "\n";
+        return;
+    }
+
+    const json& value = paper[fieldName];
+
+    if (value.is_string()) {
+
+        cout << value.get<string>() << "\n";
+    }
+    else if (value.is_array()) {
+
+        for (size_t i = 0; i < value.size(); i++) {
+
+            if (i > 0) {
+                cout << ", ";
+            }
+
+            if (value[i].is_string()) {
+                cout << value[i].get<string>();
+            }
+            else {
+                cout << value[i].dump();
+            }
+        }
+
+        cout << "\n";
+    }
+    else {
+
+        cout << value.dump() << "\n";
+    }
+}
+
+
+// STEP 6: Retrieve a complete paper
 void retrieveDocument(
     int docId,
     const unordered_map<int, long long>& documentOffsets,
@@ -171,6 +233,7 @@ void retrieveDocument(
     auto found = documentOffsets.find(docId);
 
     if (found == documentOffsets.end()) {
+
         cout << "Offset not found for document "
              << docId << "\n";
 
@@ -181,9 +244,18 @@ void retrieveDocument(
 
     documents.seekg(found->second, ios::beg);
 
+    if (!documents) {
+
+        cout << "Could not seek to document "
+             << docId << "\n";
+
+        return;
+    }
+
     string line;
 
     if (!getline(documents, line)) {
+
         cout << "Could not read document.\n";
         return;
     }
@@ -194,25 +266,36 @@ void retrieveDocument(
 
         cout << "\n----------------------------------------\n";
 
-        cout << "Document ID: " << docId << "\n";
+        cout << "Document ID: "
+             << docId << "\n";
 
-        cout << "Title: "
-             << paper.value("title", string("Unknown")) << "\n";
+        displayField(paper, "title", "Unknown");
 
-        cout << "Authors: "
-             << paper.value("authors", string("Unknown")) << "\n";
+        displayField(paper, "authors", "Unknown");
 
-        cout << "Abstract: "
-             << paper.value("abstract", string("Not available")) << "\n";
+        displayField(
+            paper,
+            "abstract",
+            "Not available"
+        );
 
-        cout << "Categories: "
-             << paper.value("categories", string("Unknown")) << "\n";
+        displayField(
+            paper,
+            "categories",
+            "Unknown"
+        );
 
-        cout << "Updated: "
-             << paper.value("update_date", string("Unknown")) << "\n";
+        displayField(
+            paper,
+            "update_date",
+            "Unknown"
+        );
 
-        cout << "Journal Reference: "
-             << paper.value("journal-ref", string("Not available")) << "\n";
+        displayField(
+            paper,
+            "journal-ref",
+            "Not available"
+        );
 
         if (paper.contains("versions") &&
             paper["versions"].is_array()) {
@@ -220,9 +303,14 @@ void retrieveDocument(
             cout << "Versions: "
                  << paper["versions"].size() << "\n";
         }
+
+        cout << "----------------------------------------\n";
     }
-    catch (...) {
-        cout << "Could not parse paper.\n";
+    catch (const exception& e) {
+
+        cout << "Could not parse paper "
+             << docId << ": "
+             << e.what() << "\n";
     }
 }
 
@@ -230,6 +318,7 @@ void retrieveDocument(
 // MAIN FUNCTION
 int main(int argc, char* argv[]) {
 
+    // STEP 1: Check command-line arguments
     if (argc != 5) {
 
         cout << "Usage: search_engine "
@@ -244,10 +333,182 @@ int main(int argc, char* argv[]) {
     string barrelFolder = argv[4];
 
 
-    // Required data structures
+    // STEP 2: Load lexicon
     unordered_map<string, int> wordToId;
 
+    if (!loadLexicon(lexiconFile, wordToId)) {
+        return 1;
+    }
+
+    cout << "Lexicon loaded successfully.\n";
+
+
+    // STEP 3: Get user query
+    string query;
+
+    cout << "\nEnter your search query: ";
+    getline(cin, query);
+
+
+    // STEP 4: Tokenize query
+    vector<string> queryWords = tokenize(query);
+
+    if (queryWords.empty()) {
+
+        cout << "Please enter a valid query.\n";
+        return 0;
+    }
+
+
+    // STEP 5: Remove duplicate words
+    vector<string> uniqueWords;
+
+    unordered_set<string> seenWords;
+
+    for (const string& word : queryWords) {
+
+        if (seenWords.insert(word).second) {
+            uniqueWords.push_back(word);
+        }
+    }
+
+
+    // STEP 6: Validate all query words
+    // Do this before opening any barrel files.
+
+    vector<int> queryWordIDs;
+
+    for (const string& word : uniqueWords) {
+
+        auto found = wordToId.find(word);
+
+        if (found == wordToId.end()) {
+
+            cout << "\nWord not found in lexicon: "
+                 << word << "\n";
+
+            cout << "No results found.\n";
+
+            return 0;
+        }
+
+        queryWordIDs.push_back(found->second);
+    }
+
+    cout << "\nQuery validated successfully.\n";
+
+
+    // STEP 7: Get postings for every query word
+    // Keep the original query order in allPostings.
+
+    vector<vector<Posting>> allPostings;
+
+    for (int wordId : queryWordIDs) {
+
+        vector<Posting> postings;
+
+        if (!getPostingsForWord(
+            wordId,
+            barrelFolder,
+            postings
+        )) {
+
+            cout << "Search stopped because of a barrel error.\n";
+            return 1;
+        }
+
+        if (postings.empty()) {
+
+            cout << "No papers found for: ";
+
+            for (size_t i = 0; i < queryWordIDs.size(); i++) {
+
+                if (queryWordIDs[i] == wordId) {
+                    cout << uniqueWords[i];
+                    break;
+                }
+            }
+
+            cout << "\nNo results found.\n";
+
+            return 0;
+        }
+
+        allPostings.push_back(postings);
+    }
+
+
+    // STEP 8: Find the smallest posting list first
+    // This reduces the number of comparisons during AND search.
+
+    vector<size_t> searchOrder;
+
+    for (size_t i = 0; i < allPostings.size(); i++) {
+        searchOrder.push_back(i);
+    }
+
+    sort(
+        searchOrder.begin(),
+        searchOrder.end(),
+        [&](size_t a, size_t b) {
+            return allPostings[a].size() <
+                   allPostings[b].size();
+        }
+    );
+
+
+    // STEP 9: Perform AND search
+
+    vector<int> matchingDocuments;
+
+    // Start with the smallest posting list.
+    for (const Posting& p : allPostings[searchOrder[0]]) {
+
+        matchingDocuments.push_back(p.docId);
+    }
+
+    // Intersect with the remaining posting lists.
+    for (size_t i = 1; i < searchOrder.size(); i++) {
+
+        size_t currentIndex = searchOrder[i];
+
+        matchingDocuments =
+            intersectDocumentIDs(
+                matchingDocuments,
+                allPostings[currentIndex]
+            );
+
+        // Stop if no common documents remain.
+        if (matchingDocuments.empty()) {
+
+            cout << "\nNo papers contain all query words.\n";
+            return 0;
+        }
+    }
+
+
+    cout << "\nDocuments matching all query words: "
+         << matchingDocuments.size() << "\n";
+
+
+    // STEP 10: Ask for optional category
+    string selectedCategory;
+
+    cout << "\nEnter an arXiv category (e.g. cs.AI), "
+         << "or press Enter to skip: ";
+
+    getline(cin, selectedCategory);
+
+
+    // STEP 11: Load document offsets
     unordered_map<int, long long> documentOffsets;
+
+    if (!loadOffsets(offsetsFile, documentOffsets)) {
+        return 1;
+    }
+
+
+    // STEP 12: Load paper information for ranking
 
     unordered_map<int, PaperInfo> papers;
 
@@ -257,19 +518,7 @@ int main(int argc, char* argv[]) {
 
     int totalDocuments = 0;
 
-
-    // Load lexicon and offsets
-    if (!loadLexicon(lexiconFile, wordToId)) {
-        return 1;
-    }
-
-    if (!loadOffsets(offsetsFile, documentOffsets)) {
-        return 1;
-    }
-
-
-    // Load paper metadata for ranking
-    cout << "Loading paper information...\n";
+    cout << "\nLoading paper information...\n";
 
     if (!loadPaperInformation(
         documentsFile,
@@ -278,127 +527,29 @@ int main(int argc, char* argv[]) {
         latestDate,
         totalDocuments
     )) {
+
         cout << "Could not load paper information.\n";
         return 1;
     }
 
-    cout << "Loaded " << totalDocuments
+    cout << "Loaded "
+         << totalDocuments
          << " papers.\n";
 
 
-    // Open document store
+    // STEP 13: Open document store
+
     ifstream documents(documentsFile, ios::binary);
 
     if (!documents.is_open()) {
+
         cout << "Could not open documents file.\n";
         return 1;
     }
 
 
-    // Get user query
-    string query;
+    // STEP 14: Call the separate ranking algorithm
 
-    cout << "\nEnter your search query: ";
-    getline(cin, query);
-
-    vector<string> queryWords = tokenize(query);
-
-    if (queryWords.empty()) {
-        cout << "Please enter a valid query.\n";
-        return 0;
-    }
-
-
-    // Remove duplicate words
-    vector<string> uniqueWords;
-
-    for (const string& word : queryWords) {
-
-        if (find(uniqueWords.begin(),
-                 uniqueWords.end(),
-                 word) == uniqueWords.end()) {
-
-            uniqueWords.push_back(word);
-        }
-    }
-
-
-    // Optional category filter for ranking
-    string selectedCategory;
-
-    cout << "Enter an arXiv category (e.g. cs.AI), "
-         << "or press Enter to skip: ";
-
-    getline(cin, selectedCategory);
-
-
-    // Store postings for all query words
-    vector<vector<Posting>> allPostings;
-
-    vector<int> matchingDocuments;
-
-    bool firstWord = true;
-
-
-    // Search each query word
-    for (const string& word : uniqueWords) {
-
-        auto found = wordToId.find(word);
-
-        if (found == wordToId.end()) {
-
-            cout << "Word not found: "
-                 << word << "\n";
-
-            return 0;
-        }
-
-        vector<Posting> postings =
-            getPostingsForWord(
-                found->second,
-                barrelFolder
-            );
-
-        if (postings.empty()) {
-
-            cout << "No papers found for: "
-                 << word << "\n";
-
-            return 0;
-        }
-
-
-        // First word initializes matching documents
-        if (firstWord) {
-
-            for (const Posting& p : postings) {
-                matchingDocuments.push_back(p.docId);
-            }
-
-            firstWord = false;
-        }
-        else {
-
-            // Keep only common document IDs
-            matchingDocuments =
-                intersectDocumentIDs(
-                    matchingDocuments,
-                    postings
-                );
-        }
-
-
-        allPostings.push_back(postings);
-
-        if (matchingDocuments.empty()) {
-
-            cout << "No papers contain all query words.\n";
-            return 0;
-        }
-    }
-
-
-    // CALL THE SEPARATE RANKING ALGORITHM
     vector<RankedPaper> rankedResults =
         rankPapers(
             matchingDocuments,
@@ -411,7 +562,14 @@ int main(int argc, char* argv[]) {
         );
 
 
-    // Display ranked results
+    // STEP 15: Display ranked results
+
+    if (rankedResults.empty()) {
+
+        cout << "\nNo ranked results available.\n";
+        return 0;
+    }
+
     cout << "\n========================================\n";
     cout << "RANKED SEARCH RESULTS\n";
     cout << "========================================\n";
@@ -424,7 +582,8 @@ int main(int argc, char* argv[]) {
 
     for (const RankedPaper& result : rankedResults) {
 
-        cout << "\nRank: " << rank++;
+        cout << "\nRank: "
+             << rank++;
 
         cout << "\nFinal Score: "
              << result.finalScore;
@@ -445,7 +604,7 @@ int main(int argc, char* argv[]) {
              << result.versionScore << "\n";
 
 
-        // Retrieve the paper after ranking
+        // Retrieve paper after ranking
         retrieveDocument(
             result.docId,
             documentOffsets,
