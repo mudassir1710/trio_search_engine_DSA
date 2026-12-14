@@ -20,7 +20,10 @@ namespace fs = std::filesystem;
 const int WORDS_PER_BARREL = 1000;
 
 
-// STEP 1: Load lexicon
+// ======================================================
+// STEP 1: LOAD LEXICON
+// ======================================================
+
 bool loadLexicon(
     const string& filename,
     unordered_map<string, int>& wordToId
@@ -44,7 +47,10 @@ bool loadLexicon(
 }
 
 
-// STEP 2: Load document offsets
+// ======================================================
+// STEP 2: LOAD DOCUMENT OFFSETS
+// ======================================================
+
 bool loadOffsets(
     const string& filename,
     unordered_map<int, long long>& documentOffsets
@@ -68,8 +74,10 @@ bool loadOffsets(
 }
 
 
-// STEP 3: Search the correct barrel for a word
-// Returns false only when the barrel cannot be opened.
+// ======================================================
+// STEP 3: GET POSTINGS FOR A WORD FROM ITS BARREL
+// ======================================================
+
 bool getPostingsForWord(
     int wordId,
     const string& barrelFolder,
@@ -112,9 +120,7 @@ bool getPostingsForWord(
                  >> titleCount >> abstractCount
                  >> firstTitlePosition >> firstAbstractPosition)) {
 
-            cout << "Invalid posting row in: "
-                 << filename << "\n";
-
+            cout << "Invalid row in barrel file.\n";
             return false;
         }
 
@@ -131,7 +137,7 @@ bool getPostingsForWord(
         else if (rowWordId > wordId) {
 
             // Barrel is sorted by word ID.
-            // No need to read the remaining rows.
+            // No need to read further.
             break;
         }
     }
@@ -140,8 +146,10 @@ bool getPostingsForWord(
 }
 
 
-// STEP 4: Find common document IDs
-// Both inputs must be sorted by document ID.
+// ======================================================
+// STEP 4: AND SEARCH - INTERSECTION
+// ======================================================
+
 vector<int> intersectDocumentIDs(
     const vector<int>& first,
     const vector<Posting>& second
@@ -175,8 +183,167 @@ vector<int> intersectDocumentIDs(
 }
 
 
-// STEP 5: Display a JSON field safely
-// Handles strings, arrays, and missing fields.
+// ======================================================
+// STEP 5: OR SEARCH - UNION
+// ======================================================
+
+vector<int> unionDocumentIDs(
+    const vector<vector<Posting>>& allPostings
+) {
+
+    unordered_set<int> uniqueDocuments;
+
+    // Collect document IDs from every posting list.
+    for (const vector<Posting>& postings : allPostings) {
+
+        for (const Posting& p : postings) {
+
+            uniqueDocuments.insert(p.docId);
+        }
+    }
+
+    // Convert set into vector.
+    vector<int> result(
+        uniqueDocuments.begin(),
+        uniqueDocuments.end()
+    );
+
+    // Keep document IDs sorted.
+    sort(result.begin(), result.end());
+
+    return result;
+}
+
+
+// ======================================================
+// STEP 6: GET A STRING FIELD FROM JSON SAFELY
+// ======================================================
+
+string getStringField(
+    const json& paper,
+    const string& fieldName
+) {
+
+    if (!paper.contains(fieldName) ||
+        !paper[fieldName].is_string()) {
+
+        return "";
+    }
+
+    return paper[fieldName].get<string>();
+}
+
+
+// ======================================================
+// STEP 7: CHECK WHETHER A PHRASE EXISTS IN TEXT
+// ======================================================
+
+bool containsPhrase(
+    const vector<string>& textWords,
+    const vector<string>& phraseWords
+) {
+
+    if (phraseWords.empty() ||
+        phraseWords.size() > textWords.size()) {
+
+        return false;
+    }
+
+    // Try every possible starting position.
+    for (size_t i = 0;
+         i <= textWords.size() - phraseWords.size();
+         i++) {
+
+        bool matched = true;
+
+        // Compare consecutive words.
+        for (size_t j = 0; j < phraseWords.size(); j++) {
+
+            if (textWords[i + j] != phraseWords[j]) {
+
+                matched = false;
+                break;
+            }
+        }
+
+        if (matched) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+
+// ======================================================
+// STEP 8: CHECK PHRASE IN A DOCUMENT
+// ======================================================
+
+bool documentContainsPhrase(
+    int docId,
+    const unordered_map<int, long long>& documentOffsets,
+    ifstream& documents,
+    const vector<string>& phraseWords
+) {
+
+    auto found = documentOffsets.find(docId);
+
+    if (found == documentOffsets.end()) {
+        return false;
+    }
+
+    documents.clear();
+
+    documents.seekg(found->second, ios::beg);
+
+    if (!documents) {
+        return false;
+    }
+
+    string line;
+
+    if (!getline(documents, line)) {
+        return false;
+    }
+
+    try {
+
+        json paper = json::parse(line);
+
+        string title =
+            getStringField(paper, "title");
+
+        string abstractText =
+            getStringField(paper, "abstract");
+
+        // Tokenize title and abstract separately.
+        vector<string> titleWords = tokenize(title);
+
+        vector<string> abstractWords =
+            tokenize(abstractText);
+
+        // Phrase can occur in either field.
+        if (containsPhrase(titleWords, phraseWords)) {
+            return true;
+        }
+
+        if (containsPhrase(abstractWords, phraseWords)) {
+            return true;
+        }
+    }
+    catch (...) {
+
+        return false;
+    }
+
+    return false;
+}
+
+
+// ======================================================
+// STEP 9: DISPLAY JSON FIELDS
+// ======================================================
+
 void displayField(
     const json& paper,
     const string& fieldName,
@@ -223,7 +390,10 @@ void displayField(
 }
 
 
-// STEP 6: Retrieve a complete paper
+// ======================================================
+// STEP 10: RETRIEVE COMPLETE PAPER
+// ======================================================
+
 void retrieveDocument(
     int docId,
     const unordered_map<int, long long>& documentOffsets,
@@ -246,9 +416,7 @@ void retrieveDocument(
 
     if (!documents) {
 
-        cout << "Could not seek to document "
-             << docId << "\n";
-
+        cout << "Could not seek to document.\n";
         return;
     }
 
@@ -308,17 +476,19 @@ void retrieveDocument(
     }
     catch (const exception& e) {
 
-        cout << "Could not parse paper "
-             << docId << ": "
+        cout << "Could not parse paper: "
              << e.what() << "\n";
     }
 }
 
 
-// MAIN FUNCTION
+// ======================================================
+// STEP 11: MAIN FUNCTION
+// ======================================================
+
 int main(int argc, char* argv[]) {
 
-    // STEP 1: Check command-line arguments
+    // Check command-line arguments.
     if (argc != 5) {
 
         cout << "Usage: search_engine "
@@ -333,7 +503,10 @@ int main(int argc, char* argv[]) {
     string barrelFolder = argv[4];
 
 
-    // STEP 2: Load lexicon
+    // --------------------------------------------------
+    // LOAD LEXICON
+    // --------------------------------------------------
+
     unordered_map<string, int> wordToId;
 
     if (!loadLexicon(lexiconFile, wordToId)) {
@@ -343,14 +516,41 @@ int main(int argc, char* argv[]) {
     cout << "Lexicon loaded successfully.\n";
 
 
-    // STEP 3: Get user query
+    // --------------------------------------------------
+    // SELECT SEARCH MODE
+    // --------------------------------------------------
+
+    cout << "\n========== SEARCH MODES ==========\n";
+
+    cout << "1. AND Search\n";
+    cout << "2. OR Search\n";
+    cout << "3. Phrase Search\n";
+
+    cout << "\nSelect search mode: ";
+
+    string mode;
+
+    getline(cin, mode);
+
+    if (mode != "1" &&
+        mode != "2" &&
+        mode != "3") {
+
+        cout << "Invalid search mode.\n";
+        return 0;
+    }
+
+
+    // --------------------------------------------------
+    // GET QUERY
+    // --------------------------------------------------
+
     string query;
 
     cout << "\nEnter your search query: ";
+
     getline(cin, query);
 
-
-    // STEP 4: Tokenize query
     vector<string> queryWords = tokenize(query);
 
     if (queryWords.empty()) {
@@ -360,7 +560,10 @@ int main(int argc, char* argv[]) {
     }
 
 
-    // STEP 5: Remove duplicate words
+    // --------------------------------------------------
+    // REMOVE DUPLICATE WORDS
+    // --------------------------------------------------
+
     vector<string> uniqueWords;
 
     unordered_set<string> seenWords;
@@ -368,13 +571,17 @@ int main(int argc, char* argv[]) {
     for (const string& word : queryWords) {
 
         if (seenWords.insert(word).second) {
+
             uniqueWords.push_back(word);
         }
     }
 
 
-    // STEP 6: Validate all query words
-    // Do this before opening any barrel files.
+    // --------------------------------------------------
+    // VALIDATE QUERY WORDS
+    // --------------------------------------------------
+
+    vector<string> activeWords;
 
     vector<int> queryWordIDs;
 
@@ -387,28 +594,45 @@ int main(int argc, char* argv[]) {
             cout << "\nWord not found in lexicon: "
                  << word << "\n";
 
-            cout << "No results found.\n";
+            // AND and phrase searches require every word.
+            if (mode == "1" || mode == "3") {
 
-            return 0;
+                cout << "No results found.\n";
+                return 0;
+            }
+
+            // OR search can continue using known words.
+            continue;
         }
+
+        activeWords.push_back(word);
 
         queryWordIDs.push_back(found->second);
     }
 
+
+    if (activeWords.empty()) {
+
+        cout << "\nNo query words exist in the lexicon.\n";
+        return 0;
+    }
+
+
     cout << "\nQuery validated successfully.\n";
 
 
-    // STEP 7: Get postings for every query word
-    // Keep the original query order in allPostings.
+    // --------------------------------------------------
+    // GET POSTINGS FOR EVERY KNOWN QUERY WORD
+    // --------------------------------------------------
 
     vector<vector<Posting>> allPostings;
 
-    for (int wordId : queryWordIDs) {
+    for (size_t i = 0; i < queryWordIDs.size(); i++) {
 
         vector<Posting> postings;
 
         if (!getPostingsForWord(
-            wordId,
+            queryWordIDs[i],
             barrelFolder,
             postings
         )) {
@@ -417,19 +641,13 @@ int main(int argc, char* argv[]) {
             return 1;
         }
 
-        if (postings.empty()) {
+        // AND and phrase searches need every word
+        // to have at least one posting.
+        if (postings.empty() &&
+            (mode == "1" || mode == "3")) {
 
-            cout << "No papers found for: ";
-
-            for (size_t i = 0; i < queryWordIDs.size(); i++) {
-
-                if (queryWordIDs[i] == wordId) {
-                    cout << uniqueWords[i];
-                    break;
-                }
-            }
-
-            cout << "\nNo results found.\n";
+            cout << "\nNo papers found for: "
+                 << activeWords[i] << "\n";
 
             return 0;
         }
@@ -438,60 +656,182 @@ int main(int argc, char* argv[]) {
     }
 
 
-    // STEP 8: Find the smallest posting list first
-    // This reduces the number of comparisons during AND search.
+    // --------------------------------------------------
+    // LOAD DOCUMENT OFFSETS
+    // --------------------------------------------------
 
-    vector<size_t> searchOrder;
+    unordered_map<int, long long> documentOffsets;
 
-    for (size_t i = 0; i < allPostings.size(); i++) {
-        searchOrder.push_back(i);
+    if (!loadOffsets(offsetsFile, documentOffsets)) {
+        return 1;
     }
 
-    sort(
-        searchOrder.begin(),
-        searchOrder.end(),
-        [&](size_t a, size_t b) {
-            return allPostings[a].size() <
-                   allPostings[b].size();
-        }
-    );
+
+    // Open document store.
+    ifstream documents(documentsFile, ios::binary);
+
+    if (!documents.is_open()) {
+
+        cout << "Could not open documents file.\n";
+        return 1;
+    }
 
 
-    // STEP 9: Perform AND search
+    // --------------------------------------------------
+    // PERFORM SELECTED SEARCH
+    // --------------------------------------------------
 
     vector<int> matchingDocuments;
 
-    // Start with the smallest posting list.
-    for (const Posting& p : allPostings[searchOrder[0]]) {
 
-        matchingDocuments.push_back(p.docId);
-    }
+    // ================= AND SEARCH =================
 
-    // Intersect with the remaining posting lists.
-    for (size_t i = 1; i < searchOrder.size(); i++) {
+    if (mode == "1") {
 
-        size_t currentIndex = searchOrder[i];
+        cout << "\nPerforming AND search...\n";
 
-        matchingDocuments =
-            intersectDocumentIDs(
-                matchingDocuments,
-                allPostings[currentIndex]
-            );
+        // Sort posting-list indices by size.
+        // Search the rarest word first.
 
-        // Stop if no common documents remain.
-        if (matchingDocuments.empty()) {
+        vector<size_t> searchOrder;
 
-            cout << "\nNo papers contain all query words.\n";
-            return 0;
+        for (size_t i = 0; i < allPostings.size(); i++) {
+            searchOrder.push_back(i);
+        }
+
+        sort(
+            searchOrder.begin(),
+            searchOrder.end(),
+            [&](size_t a, size_t b) {
+
+                return allPostings[a].size() <
+                       allPostings[b].size();
+            }
+        );
+
+
+        // Start with the smallest posting list.
+        for (const Posting& p :
+             allPostings[searchOrder[0]]) {
+
+            matchingDocuments.push_back(p.docId);
+        }
+
+
+        // Intersect with remaining lists.
+        for (size_t i = 1; i < searchOrder.size(); i++) {
+
+            matchingDocuments =
+                intersectDocumentIDs(
+                    matchingDocuments,
+                    allPostings[searchOrder[i]]
+                );
+
+            if (matchingDocuments.empty()) {
+                break;
+            }
         }
     }
 
 
-    cout << "\nDocuments matching all query words: "
+    // ================= OR SEARCH =================
+
+    else if (mode == "2") {
+
+        cout << "\nPerforming OR search...\n";
+
+        matchingDocuments =
+            unionDocumentIDs(allPostings);
+    }
+
+
+    // ================= PHRASE SEARCH =================
+
+    else if (mode == "3") {
+
+        cout << "\nPerforming phrase search...\n";
+
+        // First find documents containing all words.
+        // Start with the smallest posting list.
+
+        vector<size_t> searchOrder;
+
+        for (size_t i = 0; i < allPostings.size(); i++) {
+            searchOrder.push_back(i);
+        }
+
+        sort(
+            searchOrder.begin(),
+            searchOrder.end(),
+            [&](size_t a, size_t b) {
+
+                return allPostings[a].size() <
+                       allPostings[b].size();
+            }
+        );
+
+
+        // Initial candidate documents.
+        for (const Posting& p :
+             allPostings[searchOrder[0]]) {
+
+            matchingDocuments.push_back(p.docId);
+        }
+
+
+        // Perform AND intersection.
+        for (size_t i = 1; i < searchOrder.size(); i++) {
+
+            matchingDocuments =
+                intersectDocumentIDs(
+                    matchingDocuments,
+                    allPostings[searchOrder[i]]
+                );
+
+            if (matchingDocuments.empty()) {
+                break;
+            }
+        }
+
+
+        // Now verify exact consecutive word order.
+        vector<int> phraseMatches;
+
+        for (int docId : matchingDocuments) {
+
+            if (documentContainsPhrase(
+                docId,
+                documentOffsets,
+                documents,
+                queryWords
+            )) {
+
+                phraseMatches.push_back(docId);
+            }
+        }
+
+        matchingDocuments = phraseMatches;
+    }
+
+
+    // --------------------------------------------------
+    // CHECK SEARCH RESULTS
+    // --------------------------------------------------
+
+    if (matchingDocuments.empty()) {
+
+        cout << "\nNo matching papers found.\n";
+        return 0;
+    }
+
+    cout << "\nMatching papers before ranking: "
          << matchingDocuments.size() << "\n";
 
 
-    // STEP 10: Ask for optional category
+    // --------------------------------------------------
+    // OPTIONAL CATEGORY INPUT
+    // --------------------------------------------------
+
     string selectedCategory;
 
     cout << "\nEnter an arXiv category (e.g. cs.AI), "
@@ -500,15 +840,9 @@ int main(int argc, char* argv[]) {
     getline(cin, selectedCategory);
 
 
-    // STEP 11: Load document offsets
-    unordered_map<int, long long> documentOffsets;
-
-    if (!loadOffsets(offsetsFile, documentOffsets)) {
-        return 1;
-    }
-
-
-    // STEP 12: Load paper information for ranking
+    // --------------------------------------------------
+    // LOAD PAPER INFORMATION FOR RANKING
+    // --------------------------------------------------
 
     unordered_map<int, PaperInfo> papers;
 
@@ -537,18 +871,9 @@ int main(int argc, char* argv[]) {
          << " papers.\n";
 
 
-    // STEP 13: Open document store
-
-    ifstream documents(documentsFile, ios::binary);
-
-    if (!documents.is_open()) {
-
-        cout << "Could not open documents file.\n";
-        return 1;
-    }
-
-
-    // STEP 14: Call the separate ranking algorithm
+    // --------------------------------------------------
+    // CALL SEPARATE RANKING ALGORITHM
+    // --------------------------------------------------
 
     vector<RankedPaper> rankedResults =
         rankPapers(
@@ -562,7 +887,9 @@ int main(int argc, char* argv[]) {
         );
 
 
-    // STEP 15: Display ranked results
+    // --------------------------------------------------
+    // DISPLAY RANKED RESULTS
+    // --------------------------------------------------
 
     if (rankedResults.empty()) {
 
@@ -573,6 +900,18 @@ int main(int argc, char* argv[]) {
     cout << "\n========================================\n";
     cout << "RANKED SEARCH RESULTS\n";
     cout << "========================================\n";
+
+    cout << "Search mode: ";
+
+    if (mode == "1") {
+        cout << "AND Search\n";
+    }
+    else if (mode == "2") {
+        cout << "OR Search\n";
+    }
+    else {
+        cout << "Phrase Search\n";
+    }
 
     cout << "Matching papers: "
          << rankedResults.size() << "\n";
@@ -604,7 +943,6 @@ int main(int argc, char* argv[]) {
              << result.versionScore << "\n";
 
 
-        // Retrieve paper after ranking
         retrieveDocument(
             result.docId,
             documentOffsets,
