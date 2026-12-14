@@ -1,21 +1,36 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Trio Search Engine</title>
+  <meta name="description" content="Search the arXiv research collection with nectr.">
+  <title>nectr · arXiv search</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>Trio Search Engine</h1>
-  <p>Search 97,000 arXiv papers</p>
-
-  <form id="search-form">
-    <label for="search-input">Search papers</label>
-    <input type="search" id="search-input" name="q" placeholder="Try: shallow water">
-    <button type="submit">Search</button>
-  </form>
-
-  <ol id="results"></ol>
+  <div class="page">
+    <header class="site-header"><a class="brand" href="./">nectr</a></header>
+    <main class="search-page">
+      <h1>nectr</h1>
+      <form id="search-form" role="search">
+        <label class="sr-only" for="search-input">Search arXiv papers</label>
+        <input type="search" id="search-input" name="q" placeholder="Search arXiv papers" required maxlength="160">
+        <button class="search-button" type="submit">Search</button>
+      </form>
+      <nav class="topics" aria-label="Suggested searches">
+        <a href="?q=machine+learning">Machine learning</a>
+        <a href="?q=graph+theory">Graph theory</a>
+        <a href="?q=quantum+computing">Quantum computing</a>
+        <a href="?q=black+holes">Black holes</a>
+        <a href="?q=time+series">Time series</a>
+        <a href="?q=fluid+dynamics">Fluid dynamics</a>
+      </nav>
+      <section id="search-results" aria-label="Search results">
+        <p id="search-status" role="status"></p>
+        <ol id="results"></ol>
+      </section>
+    </main>
+    <footer>Research papers from arXiv</footer>
+  </div>
 </body>
 </html>
