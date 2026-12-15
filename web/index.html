@@ -1,37 +1,175 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
+
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Search the arXiv research collection with nectr.">
-  <title>nectr · arXiv search</title>
-  <link rel="stylesheet" href="style.css">
-  <script src="search.js" defer></script>
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <meta name="description"
+          content="Search and explore research papers from arXiv with folio.">
+
+    <title>folio · Research Search</title>
+
+    <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
-  <div class="page">
-    <header class="site-header"><a class="brand" href="./">nectr</a></header>
+
+    <header class="site-header">
+
+        <a href="./" class="brand" aria-label="Folio homepage">
+
+            <svg class="brand-icon"
+                 viewBox="0 0 32 30"
+                 fill="currentColor"
+                 aria-hidden="true">
+
+                <path d="M0 6L14 11V29L0 24Z"/>
+                <path d="M17 11L31 6V24L17 29Z"/>
+                <path d="M6 0L15 7L26 0V5L15 9L6 5Z"/>
+
+            </svg>
+
+            <span>folio</span>
+
+        </a>
+
+        <button class="saved-button"
+                id="saved-button"
+                type="button"
+                disabled>
+
+            <svg width="16"
+                 height="20"
+                 viewBox="0 0 16 20"
+                 fill="none"
+                 stroke="currentColor"
+                 stroke-width="1.5"
+                 stroke-linejoin="round"
+                 aria-hidden="true">
+
+                <path d="M2 2H14V18L8 14L2 18Z"/>
+
+            </svg>
+
+            <span>Saved</span>
+
+            <span id="saved-count">0</span>
+
+        </button>
+
+    </header>
+
     <main class="search-page">
-      <h1>nectr</h1>
-      <form id="search-form" role="search">
-        <label class="sr-only" for="search-input">Search arXiv papers</label>
-        <input type="search" id="search-input" name="q" placeholder="Search arXiv papers" required maxlength="160">
-        <button class="search-button" type="submit">Search</button>
-      </form>
-      <nav class="topics" aria-label="Suggested searches">
-        <a href="?q=machine+learning">Machine learning</a>
-        <a href="?q=graph+theory">Graph theory</a>
-        <a href="?q=quantum+computing">Quantum computing</a>
-        <a href="?q=black+holes">Black holes</a>
-        <a href="?q=time+series">Time series</a>
-        <a href="?q=fluid+dynamics">Fluid dynamics</a>
-      </nav>
-      <section id="search-results" aria-label="Search results">
-        <p id="search-status" role="status"></p>
-        <ol id="results"></ol>
-      </section>
+
+        <div class="search-container">
+
+            <section class="hero" id="hero">
+
+                <!-- The animated book will be added here. -->
+                <div id="book-animation" aria-hidden="true"></div>
+
+                <h1>folio</h1>
+
+                <p class="subtitle">
+                    Search research papers from arXiv.
+                </p>
+
+            </section>
+
+            <form class="search-form"
+                  id="search-form"
+                  role="search"
+                  method="get">
+
+                <svg class="search-icon"
+                     width="24"
+                     height="24"
+                     viewBox="0 0 24 24"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="1.8"
+                     stroke-linecap="round"
+                     aria-hidden="true">
+
+                    <circle cx="10" cy="10" r="7.5"/>
+
+                    <path d="M15.5 15.5L21 21"/>
+
+                </svg>
+
+                <label class="sr-only" for="search-input">
+                    Search research papers
+                </label>
+
+                <input
+                    type="search"
+                    id="search-input"
+                    name="q"
+                    placeholder="Search titles, authors or abstracts"
+                    autocomplete="off"
+                    maxlength="250"
+                    required
+                >
+
+                <button class="search-button" type="submit">
+                    Search
+                </button>
+
+            </form>
+
+            <nav class="topics"
+                 id="topics"
+                 aria-label="Suggested research topics">
+
+                <a href="?q=machine+learning">
+                    Machine learning
+                </a>
+
+                <a href="?q=black+holes">
+                    Black holes
+                </a>
+
+                <a href="?q=graph+theory">
+                    Graph theory
+                </a>
+
+                <a href="?q=quantum+computing">
+                    Quantum computing
+                </a>
+
+                <a href="?q=fluid+dynamics">
+                    Fluid dynamics
+                </a>
+
+                <a href="?q=time+series">
+                    Time series
+                </a>
+
+            </nav>
+
+        </div>
+
+        <!-- JavaScript will populate this section with results. -->
+        <section id="search-results"
+                 aria-label="Search results"
+                 hidden>
+        </section>
+
     </main>
-    <footer>Research papers from arXiv</footer>
-  </div>
+
+    <footer class="site-footer">
+
+        <span id="collection-info">
+            arXiv collection
+        </span>
+
+        <span id="connection-status"></span>
+
+    </footer>
+
 </body>
+
 </html>
