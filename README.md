@@ -110,6 +110,26 @@ g++ -std=c++17 -O2 src\search_engine.cpp -o search_engine.exe
 
 The program asks for a query and an optional arXiv category (for example `cs.AI`), then prints the ranked papers. `OFFSETS` is `document_offsets.tsv` and `DOCUMENTS` is `documents.jsonl`; ready-made copies for the sample are in `sample_output/`.
 
+### 4. Search in the browser
+
+From the repository root, build barrels for the checked-in 1,000-paper sample
+and start the local server:
+
+```powershell
+g++ -std=c++17 -O2 src/build_barrels.cpp -o build_barrels.exe
+g++ -std=c++17 -O2 -pthread src/web_server.cpp -o web_server.exe -lws2_32
+.\build_barrels.exe sample_output/inverted_index.tsv output_barrels_sample 200
+.\web_server.exe sample_output output_barrels_sample
+```
+
+On Linux or macOS, omit `-lws2_32` and `.exe`, and run executables with
+`./`. Open <http://127.0.0.1:8080/>. The browser uses the same BM25 and
+metadata ranking functions as console search and displays up to 20 papers.
+
+The server accepts another index folder and its matching barrel folder as
+arguments. Keep the lexicon, document store, offsets, and barrels from the
+same dataset together.
+
 ## Output files
 
 | File | Contents |
