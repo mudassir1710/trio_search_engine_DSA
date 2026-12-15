@@ -126,3 +126,18 @@ footer {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.search-page.has-query { padding-top: 2rem; }
+.search-page.has-query h1,
+.search-page.has-query .topics { display: none; }
+
+#search-status { margin: 1rem 0; color: var(--muted); }
+#search-status:empty { display: none; }
+#results { margin: 0; padding: 0; list-style: none; }
+#results li { padding: 1rem 0; border-top: 1px solid var(--border); }
+#results h2 {
+  margin: 0 0 .3rem;
+  font: 400 1.35rem/1.25 Georgia, serif;
+  color: var(--accent);
+}
+#results p { margin: .25rem 0; }
+#results .authors { font-size: .875rem; color: var(--muted); }
