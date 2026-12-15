@@ -16,3 +16,9 @@ output_test*/
 data/full/
 data/raw/
 !sample_output/lexicon.txt
+
+*.exe
+models/
+barrels_output/
+*.bin
+.vscode/

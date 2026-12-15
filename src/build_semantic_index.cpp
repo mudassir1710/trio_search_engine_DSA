@@ -1,11 +1,10 @@
 
 #include <iostream>
 #include <fstream>
-#include <sstream>
 #include <string>
 #include <vector>
 #include <unordered_map>
-#include <iomanip>
+#include <cstdint>
 
 #include "tokenizer.h"
 #include "embedding_loader.h"
@@ -15,27 +14,34 @@ using namespace std;
 using json = nlohmann::json;
 
 
-// Reads a string field from a JSON paper.
-string getTextField(const json& paper, const string& fieldName)
+// --------------------------------------------------
+// READ A STRING FIELD FROM A JSON PAPER
+// --------------------------------------------------
+
+string getTextField(
+    const json& paper,
+    const string& fieldName)
 {
     if (!paper.contains(fieldName))
-    {
         return "";
-    }
 
     if (paper[fieldName].is_string())
-    {
         return paper[fieldName].get<string>();
-    }
 
     return "";
 }
 
 
-// Reads the document ID from a JSON paper.
-bool getDocumentID(const json& paper, string& docId)
+// --------------------------------------------------
+// READ THE DOCUMENT ID FROM A JSON PAPER
+// --------------------------------------------------
+
+bool getDocumentID(
+    const json& paper,
+    string& docId)
 {
-    if (!paper.contains("doc_id") || paper["doc_id"].is_null())
+    if (!paper.contains("doc_id") ||
+        paper["doc_id"].is_null())
     {
         return false;
     }
@@ -58,7 +64,10 @@ bool getDocumentID(const json& paper, string& docId)
 }
 
 
-// Creates one semantic vector for a research paper.
+// --------------------------------------------------
+// CREATE ONE DOCUMENT'S SEMANTIC VECTOR
+// --------------------------------------------------
+
 bool createDocumentVector(
     const string& title,
     const string& abstractText,
@@ -70,31 +79,34 @@ bool createDocumentVector(
     vector<string> titleWords = tokenize(title);
     vector<string> abstractWords = tokenize(abstractText);
 
-    // Initialize the document vector with 300 zeroes.
+    // Initialize the document vector with zeroes.
     documentVector.assign(model.dimensions, 0.0f);
 
     int wordsFound = 0;
 
 
-    // Process the title words.
+    // --------------------------------------
+    // PROCESS TITLE WORDS
+    // --------------------------------------
+
     for (const string& word : titleWords)
     {
         auto it = wordToId.find(word);
 
         if (it == wordToId.end())
-        {
             continue;
-        }
 
         const vector<float>* embedding =
             model.getVector(it->second);
 
-        if (embedding == nullptr)
+        if (embedding == nullptr ||
+            embedding->size() !=
+                static_cast<size_t>(model.dimensions))
         {
             continue;
         }
 
-        // Add this word's embedding to the document vector.
+        // Add the word embedding to the document vector.
         for (int i = 0; i < model.dimensions; i++)
         {
             documentVector[i] += (*embedding)[i];
@@ -104,25 +116,28 @@ bool createDocumentVector(
     }
 
 
-    // Process the abstract words.
+    // --------------------------------------
+    // PROCESS ABSTRACT WORDS
+    // --------------------------------------
+
     for (const string& word : abstractWords)
     {
         auto it = wordToId.find(word);
 
         if (it == wordToId.end())
-        {
             continue;
-        }
 
         const vector<float>* embedding =
             model.getVector(it->second);
 
-        if (embedding == nullptr)
+        if (embedding == nullptr ||
+            embedding->size() !=
+                static_cast<size_t>(model.dimensions))
         {
             continue;
         }
 
-        // Add this word's embedding to the document vector.
+        // Add the word embedding to the document vector.
         for (int i = 0; i < model.dimensions; i++)
         {
             documentVector[i] += (*embedding)[i];
@@ -134,12 +149,13 @@ bool createDocumentVector(
 
     // No usable embeddings were found.
     if (wordsFound == 0)
-    {
         return false;
-    }
 
 
-    // Calculate the average of all word embeddings.
+    // --------------------------------------
+    // CALCULATE AVERAGE VECTOR
+    // --------------------------------------
+
     for (int i = 0; i < model.dimensions; i++)
     {
         documentVector[i] /= wordsFound;
@@ -149,12 +165,17 @@ bool createDocumentVector(
 }
 
 
+// --------------------------------------------------
+// MAIN
+// --------------------------------------------------
+
 int main(int argc, char* argv[])
 {
     // Read file paths from command-line arguments.
     if (argc != 5)
     {
         cout << "Usage:\n";
+
         cout << "build_semantic_index.exe "
              << "<lexicon> <fasttext_model> "
              << "<documents.jsonl> <output_index>\n";
@@ -210,7 +231,7 @@ int main(int argc, char* argv[])
 
 
     // ==========================================
-    // STEP 3: OPEN THE RESEARCH PAPERS
+    // STEP 3: OPEN RESEARCH PAPERS
     // ==========================================
 
     ifstream documentsFile(documentsPath);
@@ -223,10 +244,13 @@ int main(int argc, char* argv[])
 
 
     // ==========================================
-    // STEP 4: CREATE THE SEMANTIC INDEX
+    // STEP 4: CREATE BINARY SEMANTIC INDEX
     // ==========================================
 
-    ofstream outputFile(outputPath);
+    ofstream outputFile(
+        outputPath,
+        ios::binary
+    );
 
     if (!outputFile.is_open())
     {
@@ -234,8 +258,46 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    // Store decimal values with sufficient precision.
-    outputFile << setprecision(9);
+
+    // --------------------------------------
+    // WRITE BINARY FILE HEADER
+    // --------------------------------------
+
+    const char magic[8] =
+    {
+        'S', 'E', 'M', 'I', 'D', 'X', '0', '1'
+    };
+
+    int32_t dimensions = model.dimensions;
+
+    // We will update this after processing all papers.
+    uint64_t documentCount = 0;
+
+    outputFile.write(
+        magic,
+        sizeof(magic)
+    );
+
+    outputFile.write(
+        reinterpret_cast<const char*>(&dimensions),
+        sizeof(dimensions)
+    );
+
+    outputFile.write(
+        reinterpret_cast<const char*>(&documentCount),
+        sizeof(documentCount)
+    );
+
+    if (!outputFile)
+    {
+        cerr << "Error writing binary file header.\n";
+        return 1;
+    }
+
+
+    // --------------------------------------
+    // INITIALIZE VARIABLES
+    // --------------------------------------
 
     string line;
 
@@ -247,13 +309,14 @@ int main(int argc, char* argv[])
     size_t invalidPapers = 0;
 
 
-    // Read one research paper at a time.
+    // --------------------------------------
+    // READ AND PROCESS PAPERS
+    // --------------------------------------
+
     while (getline(documentsFile, line))
     {
         if (line.empty())
-        {
             continue;
-        }
 
         totalPapers++;
 
@@ -271,7 +334,10 @@ int main(int argc, char* argv[])
         }
 
 
-        // Get the document ID.
+        // ----------------------------------
+        // GET DOCUMENT ID
+        // ----------------------------------
+
         string docId;
 
         if (!getDocumentID(paper, docId))
@@ -281,12 +347,20 @@ int main(int argc, char* argv[])
         }
 
 
-        // Get the title and abstract.
+        // ----------------------------------
+        // GET TITLE AND ABSTRACT
+        // ----------------------------------
+
         string title = getTextField(paper, "title");
-        string abstractText = getTextField(paper, "abstract");
+
+        string abstractText =
+            getTextField(paper, "abstract");
 
 
-        // Generate the 300-dimensional document vector.
+        // ----------------------------------
+        // GENERATE DOCUMENT VECTOR
+        // ----------------------------------
+
         bool success = createDocumentVector(
             title,
             abstractText,
@@ -295,7 +369,6 @@ int main(int argc, char* argv[])
             documentVector
         );
 
-
         if (!success)
         {
             skippedPapers++;
@@ -303,15 +376,40 @@ int main(int argc, char* argv[])
         }
 
 
-        // Write the document ID followed by its 300 values.
-        outputFile << docId;
+        // ----------------------------------
+        // WRITE DOCUMENT ID AND VECTOR
+        // ----------------------------------
 
-        for (int i = 0; i < model.dimensions; i++)
+        uint32_t idLength =
+            static_cast<uint32_t>(docId.size());
+
+        // Write the document ID length.
+        outputFile.write(
+            reinterpret_cast<const char*>(&idLength),
+            sizeof(idLength)
+        );
+
+        // Write the document ID.
+        outputFile.write(
+            docId.data(),
+            idLength
+        );
+
+        // Write all vector values directly as binary floats.
+        outputFile.write(
+            reinterpret_cast<const char*>(
+                documentVector.data()
+            ),
+            static_cast<streamsize>(
+                model.dimensions * sizeof(float)
+            )
+        );
+
+        if (!outputFile)
         {
-            outputFile << '\t' << documentVector[i];
+            cerr << "Error writing document to semantic index.\n";
+            return 1;
         }
-
-        outputFile << '\n';
 
         indexedPapers++;
 
@@ -325,12 +423,37 @@ int main(int argc, char* argv[])
     }
 
 
+    // ==========================================
+    // STEP 5: FINALIZE BINARY FILE
+    // ==========================================
+
     documentsFile.close();
+
+    // Move to byte 12:
+    // 8 bytes for magic identifier
+    // 4 bytes for dimensions
+    // The document count starts here.
+
+    outputFile.seekp(12, ios::beg);
+
+    uint64_t finalDocumentCount = indexedPapers;
+
+    outputFile.write(
+        reinterpret_cast<const char*>(&finalDocumentCount),
+        sizeof(finalDocumentCount)
+    );
+
+    if (!outputFile)
+    {
+        cerr << "Error finalizing semantic index.\n";
+        return 1;
+    }
+
     outputFile.close();
 
 
     // ==========================================
-    // STEP 5: DISPLAY FINAL RESULTS
+    // STEP 6: DISPLAY FINAL RESULTS
     // ==========================================
 
     cout << "\n========== SEMANTIC INDEX RESULTS ==========\n";
@@ -352,13 +475,6 @@ int main(int argc, char* argv[])
 
     cout << "Output file: "
          << outputPath << '\n';
-
-
-    if (!outputFile)
-    {
-        cerr << "Error: Problem writing semantic index.\n";
-        return 1;
-    }
 
     cout << "\nSemantic index created successfully!\n";
 

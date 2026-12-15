@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include <iostream>
@@ -8,20 +9,25 @@
 #include <unordered_map>
 #include <algorithm>
 #include <cmath>
+#include <queue>
+#include <utility>
+#include <cstdint>
 
 #include "tokenizer.h"
 #include "embedding_loader.h"
 
 using namespace std;
 
-// Stores one paper's semantic vector.
+
+// One paper's normalized semantic vector.
 struct SemanticDocument
 {
     string docId;
     vector<float> documentVector;
 };
 
-// Stores a paper and its similarity score.
+
+// One semantic search result.
 struct SemanticResult
 {
     string docId;
@@ -29,8 +35,33 @@ struct SemanticResult
 };
 
 
+// Normalize a vector once.
+// After normalization, cosine similarity becomes a dot product.
+bool normalizeVector(vector<float>& values)
+{
+    double magnitudeSquared = 0.0;
+
+    for (float value : values)
+    {
+        magnitudeSquared +=
+            static_cast<double>(value) * value;
+    }
+
+    if (magnitudeSquared <= 0.0)
+        return false;
+
+    float magnitude =
+        static_cast<float>(sqrt(magnitudeSquared));
+
+    for (float& value : values)
+        value /= magnitude;
+
+    return true;
+}
+
+
 // --------------------------------------------------
-// STEP 1: LOAD THE SEMANTIC INDEX
+// STEP 1: LOAD BINARY SEMANTIC INDEX
 // --------------------------------------------------
 
 bool loadSemanticIndex(
@@ -38,57 +69,127 @@ bool loadSemanticIndex(
     vector<SemanticDocument>& documents,
     int dimensions)
 {
-    ifstream file(filePath);
+    ifstream file(filePath, ios::binary);
 
     if (!file.is_open())
     {
-        cout << "Could not open semantic index.\n";
+        cout << "Could not open binary semantic index.\n";
         return false;
     }
 
-    string line;
+    // --------------------------------------
+    // READ FILE HEADER
+    // --------------------------------------
 
-    while (getline(file, line))
+    char magic[8];
+
+    const char expectedMagic[8] =
     {
-        if (line.empty())
-            continue;
+        'S', 'E', 'M', 'I', 'D', 'X', '0', '1'
+    };
 
-        stringstream row(line);
+    int32_t storedDimensions;
+    uint64_t documentCount;
+
+    file.read(magic, sizeof(magic));
+
+    file.read(
+        reinterpret_cast<char*>(&storedDimensions),
+        sizeof(storedDimensions)
+    );
+
+    file.read(
+        reinterpret_cast<char*>(&documentCount),
+        sizeof(documentCount)
+    );
+
+    // Check whether the file has the correct format.
+    if (!file ||
+        !equal(magic, magic + 8, expectedMagic))
+    {
+        cout << "Invalid semantic index file.\n";
+        return false;
+    }
+
+    // Check vector dimensions.
+    if (storedDimensions != dimensions)
+    {
+        cout << "Semantic index dimensions do not match.\n";
+        return false;
+    }
+
+    // Prevent unreasonable memory allocation.
+    if (documentCount > 10000000)
+    {
+        cout << "Invalid number of semantic documents.\n";
+        return false;
+    }
+
+    // --------------------------------------
+    // READ DOCUMENT VECTORS
+    // --------------------------------------
+
+    documents.clear();
+
+    documents.reserve(
+        static_cast<size_t>(documentCount)
+    );
+
+    for (uint64_t i = 0; i < documentCount; i++)
+    {
+        uint32_t idLength;
+
+        // Read the length of the document ID.
+        file.read(
+            reinterpret_cast<char*>(&idLength),
+            sizeof(idLength)
+        );
+
+        if (!file || idLength == 0 || idLength > 1000000)
+        {
+            cout << "Invalid document ID in semantic index.\n";
+            return false;
+        }
 
         SemanticDocument document;
 
-        // Read document ID.
-        getline(row, document.docId, '\t');
+        // Read the document ID.
+        document.docId.resize(idLength);
 
-        if (document.docId.empty())
+        file.read(
+            &document.docId[0],
+            idLength
+        );
+
+        if (!file)
+        {
+            cout << "Error reading document ID.\n";
+            return false;
+        }
+
+        // Read the document's vector.
+        document.documentVector.resize(dimensions);
+
+        file.read(
+            reinterpret_cast<char*>(
+                document.documentVector.data()
+            ),
+            static_cast<streamsize>(
+                dimensions * sizeof(float)
+            )
+        );
+
+        if (!file)
+        {
+            cout << "Error reading document vector.\n";
+            return false;
+        }
+
+        // Normalize the vector once at startup.
+        if (!normalizeVector(document.documentVector))
             continue;
 
-        // Read the vector values.
-        float value;
-        bool valid = true;
-
-        for (int i = 0; i < dimensions; i++)
-        {
-            if (!(row >> value) || !isfinite(value))
-            {
-                valid = false;
-                break;
-            }
-
-            document.documentVector.push_back(value);
-        }
-
-        // Only accept complete vectors.
-        if (valid && document.documentVector.size() == dimensions)
-        {
-            documents.push_back(document);
-        }
-    }
-
-    if (file.bad())
-    {
-        cout << "Error while reading semantic index.\n";
-        return false;
+        documents.push_back(move(document));
     }
 
     cout << "Semantic documents loaded: "
@@ -99,7 +200,7 @@ bool loadSemanticIndex(
 
 
 // --------------------------------------------------
-// STEP 2: CREATE THE QUERY VECTOR
+// STEP 2: CREATE A NORMALIZED QUERY VECTOR
 // --------------------------------------------------
 
 bool createQueryVector(
@@ -108,69 +209,69 @@ bool createQueryVector(
     const EmbeddingModel& model,
     vector<float>& queryVector)
 {
-    // Convert the query into individual words.
     vector<string> words = tokenize(query);
 
     if (words.empty())
     {
-        cout << "Query contains no valid words.\n";
+        queryVector.clear();
         return false;
     }
 
-    // Start with a vector of zeroes.
     queryVector.assign(model.dimensions, 0.0f);
 
     int wordsFound = 0;
 
     for (const string& word : words)
     {
-        // Check whether this word exists in our lexicon.
-        auto it = wordToId.find(word);
+        auto found = wordToId.find(word);
 
-        if (it == wordToId.end())
+        if (found == wordToId.end())
             continue;
 
-        int wordId = it->second;
-
-        // Get the word's FastText vector.
         const vector<float>* wordVector =
-            model.getVector(wordId);
+            model.getVector(found->second);
 
-        if (wordVector == nullptr)
-            continue;
-
-        // Add the word vector to the query vector.
-        for (int i = 0; i < model.dimensions; i++)
+        if (wordVector == nullptr ||
+            wordVector->size() !=
+                static_cast<size_t>(model.dimensions))
         {
-            queryVector[i] += (*wordVector)[i];
+            continue;
         }
+
+        for (int i = 0; i < model.dimensions; i++)
+            queryVector[i] += (*wordVector)[i];
 
         wordsFound++;
     }
 
     if (wordsFound == 0)
     {
-        cout << "No query words have available embeddings.\n";
         queryVector.clear();
         return false;
     }
 
-    // Calculate the average vector.
-    for (int i = 0; i < model.dimensions; i++)
-    {
-        queryVector[i] /= wordsFound;
-    }
+    // Average the available word vectors.
+    for (float& value : queryVector)
+        value /= wordsFound;
 
-    cout << "Query words with embeddings: "
-         << wordsFound << "\n";
+    // Normalize the query vector.
+    if (!normalizeVector(queryVector))
+    {
+        queryVector.clear();
+        return false;
+    }
 
     return true;
 }
 
 
 // --------------------------------------------------
-// STEP 3: CALCULATE COSINE SIMILARITY
+// STEP 3: DOT PRODUCT = COSINE SIMILARITY
 // --------------------------------------------------
+
+// Both vectors must be normalized first.
+// Document vectors are normalized when the index loads.
+// Query vectors are normalized when they are created.
 
 float calculateCosineSimilarity(
     const vector<float>& queryVector,
@@ -180,34 +281,16 @@ float calculateCosineSimilarity(
         return 0.0f;
 
     float dotProduct = 0.0f;
-    float queryMagnitude = 0.0f;
-    float documentMagnitude = 0.0f;
 
-    for (int i = 0; i < queryVector.size(); i++)
-    {
+    for (size_t i = 0; i < queryVector.size(); i++)
         dotProduct += queryVector[i] * documentVector[i];
 
-        queryMagnitude +=
-            queryVector[i] * queryVector[i];
-
-        documentMagnitude +=
-            documentVector[i] * documentVector[i];
-    }
-
-    queryMagnitude = sqrt(queryMagnitude);
-    documentMagnitude = sqrt(documentMagnitude);
-
-    // Avoid division by zero.
-    if (queryMagnitude == 0 || documentMagnitude == 0)
-        return 0.0f;
-
-    return dotProduct /
-           (queryMagnitude * documentMagnitude);
+    return dotProduct;
 }
 
 
 // --------------------------------------------------
-// STEP 4: SEARCH SEMANTICALLY
+// STEP 4: TOP-K SEARCH USING A MIN-HEAP
 // --------------------------------------------------
 
 vector<SemanticResult> searchSemantically(
@@ -217,40 +300,96 @@ vector<SemanticResult> searchSemantically(
 {
     vector<SemanticResult> results;
 
-    // Compare the query with every paper.
+    if (topK <= 0 || queryVector.empty())
+        return results;
+
+    // A min-heap keeps the weakest selected result at the top.
+    auto compare = [](
+        const SemanticResult& a,
+        const SemanticResult& b)
+    {
+        return a.similarity > b.similarity;
+    };
+
+    priority_queue<
+        SemanticResult,
+        vector<SemanticResult>,
+        decltype(compare)
+    > bestResults(compare);
+
     for (const SemanticDocument& document : documents)
     {
+        if (document.documentVector.size() != queryVector.size())
+            continue;
+
         float similarity = calculateCosineSimilarity(
             queryVector,
             document.documentVector
         );
 
-        SemanticResult result;
+        SemanticResult result{
+            document.docId,
+            similarity
+        };
 
-        result.docId = document.docId;
-        result.similarity = similarity;
-
-        results.push_back(result);
-    }
-
-    // Sort papers from highest similarity to lowest.
-    sort(
-        results.begin(),
-        results.end(),
-        [](const SemanticResult& a, const SemanticResult& b)
+        if (static_cast<int>(bestResults.size()) < topK)
         {
-            return a.similarity > b.similarity;
+            bestResults.push(move(result));
         }
-    );
-
-    // Keep only the requested number of results.
-    if (topK < 0)
-        topK = 0;
-
-    if (results.size() > static_cast<size_t>(topK))
-    {
-        results.resize(topK);
+        else if (similarity > bestResults.top().similarity)
+        {
+            bestResults.pop();
+            bestResults.push(move(result));
+        }
     }
+
+    // Extract results from weakest to strongest.
+    while (!bestResults.empty())
+    {
+        results.push_back(bestResults.top());
+        bestResults.pop();
+    }
+
+    // Return strongest first.
+    reverse(results.begin(), results.end());
 
     return results;
+}
+
+
+// --------------------------------------------------
+// STEP 5: BUILD DOCUMENT-ID LOOKUP
+// --------------------------------------------------
+
+void buildSemanticDocumentLookup(
+    const vector<SemanticDocument>& documents,
+    unordered_map<string, size_t>& documentLookup)
+{
+    documentLookup.clear();
+    documentLookup.reserve(documents.size());
+
+    for (size_t i = 0; i < documents.size(); i++)
+        documentLookup.emplace(documents[i].docId, i);
+}
+
+
+// --------------------------------------------------
+// STEP 6: GET ONE DOCUMENT'S SEMANTIC SCORE
+// --------------------------------------------------
+
+float getDocumentSemanticScore(
+    const string& docId,
+    const vector<float>& queryVector,
+    const vector<SemanticDocument>& documents,
+    const unordered_map<string, size_t>& documentLookup)
+{
+    auto found = documentLookup.find(docId);
+
+    if (found == documentLookup.end())
+        return 0.0f;
+
+    return calculateCosineSimilarity(
+        queryVector,
+        documents[found->second].documentVector
+    );
 }
