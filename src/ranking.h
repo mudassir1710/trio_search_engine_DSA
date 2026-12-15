@@ -1,485 +1,628 @@
+#ifndef RESEARCH_PAPER_RANKING_H
+#define RESEARCH_PAPER_RANKING_H
 
-#ifndef RANKING_H
-#define RANKING_H
+// ======================================================
+// PRIORITY RANKING
+//
+// Papers are sorted by TIER first, then by SCORE inside a tier.
+//
+//   Tier 1: the query appears as a phrase in the title
+//   Tier 2: every query word is in the title
+//   Tier 3: every query word is present, as a phrase or close together
+//   Tier 4: every query word is present somewhere
+//   Tier 5: most of the query is present (>= 60% by word importance)
+//   Tier 6: weak keyword match, or semantic match only
+//
+// A higher tier always wins, so recency or a high similarity
+// value can never push an off-topic paper above an exact match.
+// ======================================================
 
 #include <iostream>
 #include <fstream>
-#include <sstream>
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 #include <algorithm>
 #include <cmath>
 
-
 #include "third_party/json.hpp"
-#include "tokenizer.h";
+#include "tokenizer.h"
+
 using namespace std;
 using json = nlohmann::json;
 
 
-// Information about each research paper
-struct PaperInfo {
-    int docId;
-    int documentLength;
+// ---------- Tuning constants ----------
 
-    string updateDate;
-    string categories;
-    string journalRef;
+const double BM25_K1 = 1.2;
+const double BM25_TITLE_B = 0.3;
+const double BM25_ABSTRACT_B = 0.75;
+const double TITLE_BOOST = 3.0;
 
-    int versionCount;
+// Weights used to order papers INSIDE a tier (they add up to 1).
+const double W_BM25 = 0.40;
+const double W_SEMANTIC = 0.22;
+const double W_COVERAGE = 0.18;
+const double W_PROXIMITY = 0.12;
+const double W_TITLE = 0.05;
+const double W_RECENCY = 0.02;
+const double W_PUBLICATION = 0.01;
+
+const double MOSTLY_MATCHED = 0.60;
+const int CLOSE_WINDOW_EXTRA = 4;   // extra words allowed between query words
+
+
+// ---------- Data types ----------
+
+struct PaperInfo
+{
+    int docId = -1;
+    int titleLength = 0;
+    int abstractLength = 0;
+
+    // Word IDs without filler words, prepared once at startup.
+    vector<int> titleIds;
+    vector<int> abstractIds;
+
+    long long day = -1;
+    bool published = false;
 };
 
-
-// Information about a word in a paper
-struct Posting {
+struct Posting
+{
     int docId;
     int titleCount;
     int abstractCount;
 };
 
+// One meaningful query word together with its singular/plural forms.
+struct QueryConcept
+{
+    string word;
+    vector<int> formIds;
+    vector<Posting> postings;   // merged over all forms, sorted by docId
+};
 
-// Final ranking information
-struct RankedPaper {
-    int docId;
+struct RankedPaper
+{
+    int docId = -1;
+    int tier = 6;
 
-    double bm25Score;
-    double normalizedBM25;
-
-    double recencyScore;
-    double categoryScore;
-    double publicationScore;
-    double versionScore;
-
-    double finalScore;
+    double finalScore = 0.0;
+    double bm25Score = 0.0;
+    double normalizedBM25 = 0.0;
+    double semanticScore = 0.0;     // raw cosine similarity
+    double semanticRelative = 0.0;  // rescaled to 0..1 over the candidates
+    double coverageScore = 0.0;
+    double titleCoverageScore = 0.0;
+    double proximityScore = 0.0;
 };
 
 
-// BM25 parameters
-const double BM25_K1 = 1.2;
-const double BM25_B = 0.75;
+// ---------- Query processing ----------
 
+inline bool isStopWord(const string& word)
+{
+    static const unordered_set<string> stopWords =
+    {
+        "a", "an", "and", "are", "as", "at", "be", "by", "can", "do",
+        "does", "for", "from", "how", "in", "into", "is", "it", "its",
+        "of", "on", "or", "that", "the", "their", "this", "to", "using",
+        "use", "via", "we", "what", "when", "which", "with", "about",
+        "paper", "papers", "research"
+    };
 
-// Convert date into a comparable number
-long long dateToDays(const string& date) {
+    return stopWords.count(word) > 0;
+}
 
-    if (date.size() < 10) {
-        return -1;
+// Tokens without filler words. If the query is ONLY filler words,
+// keep them so that the search still works.
+inline vector<string> contentWords(const string& text)
+{
+    vector<string> all = tokenize(text);
+    vector<string> kept;
+
+    for (const string& word : all)
+    {
+        if (!isStopWord(word))
+            kept.push_back(word);
     }
 
-    try {
+    return kept.empty() ? all : kept;
+}
+
+inline bool endsWith(const string& word, const string& suffix)
+{
+    return word.size() >= suffix.size() &&
+           word.compare(word.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+// Possible singular/plural forms. Forms that are not real words are
+// harmless because they are not found in the lexicon.
+inline vector<string> wordForms(const string& word)
+{
+    vector<string> forms = { word };
+    size_t n = word.size();
+
+    if (n > 4 && endsWith(word, "ies"))
+        forms.push_back(word.substr(0, n - 3) + "y");
+    else if (n > 4 && (endsWith(word, "ches") || endsWith(word, "shes") ||
+                       endsWith(word, "sses") || endsWith(word, "xes")))
+        forms.push_back(word.substr(0, n - 2));
+    else if (n > 3 && endsWith(word, "s") && !endsWith(word, "ss") &&
+             !endsWith(word, "is") && !endsWith(word, "us"))
+        forms.push_back(word.substr(0, n - 1));
+    else if (n > 2)
+    {
+        if (n > 3 && endsWith(word, "y"))
+            forms.push_back(word.substr(0, n - 1) + "ies");
+        else if (endsWith(word, "ch") || endsWith(word, "sh") ||
+                 endsWith(word, "ss") || endsWith(word, "x"))
+            forms.push_back(word + "es");
+
+        forms.push_back(word + "s");
+    }
+
+    return forms;
+}
+
+// Adds the postings of one word form. Both lists are sorted by docId,
+// so a single linear pass is enough.
+inline void mergePostings(vector<Posting>& target, const vector<Posting>& extra)
+{
+    if (target.empty())
+    {
+        target = extra;
+        return;
+    }
+
+    vector<Posting> merged;
+    merged.reserve(target.size() + extra.size());
+    size_t i = 0, j = 0;
+
+    while (i < target.size() || j < extra.size())
+    {
+        if (j == extra.size() ||
+            (i < target.size() && target[i].docId < extra[j].docId))
+            merged.push_back(target[i++]);
+        else if (i == target.size() || extra[j].docId < target[i].docId)
+            merged.push_back(extra[j++]);
+        else
+        {
+            merged.push_back({ target[i].docId,
+                               target[i].titleCount + extra[j].titleCount,
+                               target[i].abstractCount + extra[j].abstractCount });
+            i++;
+            j++;
+        }
+    }
+
+    target.swap(merged);
+}
+
+
+// ---------- Paper information ----------
+
+inline long long dateToDays(const string& date)
+{
+    if (date.size() < 10)
+        return -1;
+
+    try
+    {
         int year = stoi(date.substr(0, 4));
         int month = stoi(date.substr(5, 2));
         int day = stoi(date.substr(8, 2));
 
-        if (month < 1 || month > 12 ||
-            day < 1 || day > 31) {
-            return -1;
-        }
-
-        year -= (month <= 2);
-
-        int era = year / 400;
-
-        unsigned yearOfEra = year - era * 400;
-
-        unsigned adjustedMonth =
-            month > 2 ? month - 3 : month + 9;
-
-        unsigned dayOfYear =
-            (153 * adjustedMonth + 2) / 5 + day - 1;
-
-        unsigned dayOfEra =
-            yearOfEra * 365 +
-            yearOfEra / 4 -
-            yearOfEra / 100 +
-            dayOfYear;
-
-        return era * 146097LL + dayOfEra;
+        // Approximate day number; precise enough for a recency boost.
+        return year * 365LL + month * 30LL + day;
     }
-    catch (...) {
+    catch (...)
+    {
         return -1;
     }
 }
 
+inline string stringOrEmpty(const json& paper, const string& key)
+{
+    if (paper.contains(key) && paper[key].is_string())
+        return paper[key].get<string>();
 
-// Load metadata and calculate document lengths
-bool loadPaperInformation(
+    return "";
+}
+
+inline vector<int> toIds(
+    const string& text,
+    const unordered_map<string, int>& wordToId)
+{
+    vector<int> ids;
+
+    for (const string& word : tokenize(text))
+    {
+        if (isStopWord(word))
+            continue;
+
+        auto found = wordToId.find(word);
+        ids.push_back(found == wordToId.end() ? -1 : found->second);
+    }
+
+    return ids;
+}
+
+// papers[docId] holds the data of that document (IDs are 0, 1, 2, ...).
+inline bool loadPaperInformation(
     const string& filename,
-    unordered_map<int, PaperInfo>& papers,
-    double& averageDocumentLength,
+    const unordered_map<string, int>& wordToId,
+    vector<PaperInfo>& papers,
+    double& averageTitleLength,
+    double& averageAbstractLength,
     long long& latestDate,
-    int& totalDocuments
-) {
-
+    int& totalDocuments)
+{
     ifstream file(filename, ios::binary);
 
-    if (!file.is_open()) {
+    if (!file.is_open())
+    {
         cout << "Could not open documents file.\n";
         return false;
     }
 
     string line;
-
-    long long totalLength = 0;
+    long long titleTotal = 0;
+    long long abstractTotal = 0;
 
     latestDate = -1;
     totalDocuments = 0;
 
-    while (getline(file, line)) {
-
-        try {
+    while (getline(file, line))
+    {
+        try
+        {
             json paper = json::parse(line);
-
             int docId = paper.value("doc_id", -1);
 
-            if (docId == -1) {
+            if (docId < 0)
                 continue;
-            }
 
-            string title =
-                paper.value("title", string(""));
-
-            string abstractText =
-                paper.value("abstract", string(""));
-
-            int titleLength = tokenize(title).size();
-            int abstractLength = tokenize(abstractText).size();
+            string title = stringOrEmpty(paper, "title");
+            string abstractText = stringOrEmpty(paper, "abstract");
 
             PaperInfo info;
-
             info.docId = docId;
+            info.day = dateToDays(stringOrEmpty(paper, "update_date"));
+            info.published = !stringOrEmpty(paper, "journal-ref").empty();
+            info.titleLength = static_cast<int>(tokenize(title).size());
+            info.abstractLength = static_cast<int>(tokenize(abstractText).size());
+            info.titleIds = toIds(title, wordToId);
+            info.abstractIds = toIds(abstractText, wordToId);
 
-            info.documentLength =
-                titleLength + abstractLength;
-
-            info.updateDate =
-                paper.value("update_date", string(""));
-
-            info.categories =
-                paper.value("categories", string(""));
-
-            info.journalRef = paper.contains("journal-ref") &&
-                              paper["journal-ref"].is_string()
-                    ? paper["journal-ref"].get<string>()
-                    : string("");
-
-            info.versionCount = 0;
-
-            if (paper.contains("versions") &&
-                paper["versions"].is_array()) {
-
-                info.versionCount =
-                    paper["versions"].size();
-            }
-
-            papers[docId] = info;
-
-            totalLength += info.documentLength;
+            titleTotal += info.titleLength;
+            abstractTotal += info.abstractLength;
             totalDocuments++;
+            latestDate = max(latestDate, info.day);
 
-            long long currentDate =
-                dateToDays(info.updateDate);
+            if (docId >= static_cast<int>(papers.size()))
+                papers.resize(docId + 1);
 
-            if (currentDate > latestDate) {
-                latestDate = currentDate;
-            }
+            papers[docId] = move(info);
         }
-        catch (...) {
+        catch (...)
+        {
             continue;
         }
     }
 
-    if (totalDocuments == 0) {
+    if (totalDocuments == 0)
         return false;
-    }
 
-    averageDocumentLength =
-        static_cast<double>(totalLength) / totalDocuments;
+    averageTitleLength = static_cast<double>(titleTotal) / totalDocuments;
+    averageAbstractLength = static_cast<double>(abstractTotal) / totalDocuments;
 
     return true;
 }
 
 
-// Find a paper's posting using binary search
-const Posting* findPosting(
-    int docId,
-    const vector<Posting>& postings
-) {
+// ---------- Scoring helpers ----------
 
-    int low = 0;
-    int high = static_cast<int>(postings.size()) - 1;
+inline const Posting* findPosting(int docId, const vector<Posting>& postings)
+{
+    auto it = lower_bound(
+        postings.begin(), postings.end(), docId,
+        [](const Posting& p, int id) { return p.docId < id; });
 
-    while (low <= high) {
+    if (it == postings.end() || it->docId != docId)
+        return nullptr;
 
-        int mid = low + (high - low) / 2;
+    return &*it;
+}
 
-        if (postings[mid].docId == docId) {
-            return &postings[mid];
-        }
+// Which query concept each word of a text belongs to (-1 = none).
+inline vector<int> labelTokens(
+    const vector<int>& ids,
+    const unordered_map<int, int>& formToConcept)
+{
+    vector<int> labels(ids.size(), -1);
 
-        if (postings[mid].docId < docId) {
-            low = mid + 1;
-        }
-        else {
-            high = mid - 1;
+    for (size_t i = 0; i < ids.size(); i++)
+    {
+        auto found = formToConcept.find(ids[i]);
+
+        if (found != formToConcept.end())
+            labels[i] = found->second;
+    }
+
+    return labels;
+}
+
+// True if concepts 0,1,2,... appear consecutively and in query order.
+inline bool hasPhrase(const vector<int>& labels, const vector<int>& phrase)
+{
+    return !phrase.empty() &&
+           search(labels.begin(), labels.end(),
+                  phrase.begin(), phrase.end()) != labels.end();
+}
+
+// Length of the smallest window containing every concept present in
+// the text. Also reports how many different concepts are present.
+inline int smallestWindow(const vector<int>& labels, int conceptCount, int& present)
+{
+    vector<int> count(conceptCount, 0);
+    present = 0;
+
+    for (int label : labels)
+    {
+        if (label >= 0 && count[label]++ == 0)
+            present++;
+    }
+
+    if (present == 0)
+        return 0;
+
+    fill(count.begin(), count.end(), 0);
+
+    int inside = 0;
+    int best = static_cast<int>(labels.size());
+    size_t left = 0;
+
+    for (size_t right = 0; right < labels.size(); right++)
+    {
+        if (labels[right] >= 0 && count[labels[right]]++ == 0)
+            inside++;
+
+        while (inside == present)
+        {
+            best = min(best, static_cast<int>(right - left + 1));
+
+            if (labels[left] >= 0 && --count[labels[left]] == 0)
+                inside--;
+
+            left++;
         }
     }
 
-    return nullptr;
+    return best;
 }
 
 
-// Calculate BM25 text relevance
-double calculateBM25(
-    int docId,
-    const vector<vector<Posting>>& allPostings,
-    const unordered_map<int, PaperInfo>& papers,
+// ---------- Ranking ----------
+
+inline vector<RankedPaper> rankPapers(
+    const vector<int>& candidates,
+    const unordered_map<int, double>& semanticScores,
+    const vector<QueryConcept>& queryConcepts,
+    const vector<PaperInfo>& papers,
     int totalDocuments,
-    double averageDocumentLength
-) {
+    double averageTitleLength,
+    double averageAbstractLength,
+    long long latestDate)
+{
+    // Words that occur in no paper cannot separate results, so skip them.
+    vector<const QueryConcept*> active;
+    vector<double> idf;
+    double idfTotal = 0.0;
+    unordered_map<int, int> formToConcept;
 
-    auto found = papers.find(docId);
-
-    if (found == papers.end() ||
-        averageDocumentLength <= 0) {
-        return 0.0;
-    }
-
-    int documentLength =
-        found->second.documentLength;
-
-    double score = 0.0;
-
-    for (const auto& postings : allPostings) {
-
-        const Posting* p =
-            findPosting(docId, postings);
-
-        if (p == nullptr) {
+    for (const QueryConcept& queryConcept : queryConcepts)
+    {
+        if (queryConcept.postings.empty())
             continue;
-        }
 
-        // Title occurrences have twice the importance
-        double tf =
-            2.0 * p->titleCount + p->abstractCount;
+        int index = static_cast<int>(active.size());
+        double df = static_cast<double>(queryConcept.postings.size());
+        double value = log(1.0 + (totalDocuments - df + 0.5) / (df + 0.5));
 
-        double df = postings.size();
+        active.push_back(&queryConcept);
+        idf.push_back(value);
+        idfTotal += value;
 
-        double idf = log(
-            1.0 +
-            (totalDocuments - df + 0.5) /
-            (df + 0.5)
-        );
-
-        double lengthFactor =
-            BM25_K1 *
-            (
-                1.0 - BM25_B +
-                BM25_B * documentLength / averageDocumentLength
-            );
-
-        double termScore =
-            idf *
-            (tf * (BM25_K1 + 1.0)) /
-            (tf + lengthFactor);
-
-        score += termScore;
+        for (int id : queryConcept.formIds)
+            formToConcept[id] = index;
     }
 
-    return score;
-}
+    int conceptCount = static_cast<int>(active.size());
 
-
-// Calculate recency score
-double calculateRecencyScore(
-    const string& updateDate,
-    long long latestDate
-) {
-
-    long long paperDate = dateToDays(updateDate);
-
-    if (paperDate == -1 || latestDate == -1) {
-        return 0.0;
-    }
-
-    long long age = latestDate - paperDate;
-
-    if (age < 0) {
-        age = 0;
-    }
-
-    return exp(-static_cast<double>(age) / 3650.0);
-}
-
-
-// Calculate category match score
-double calculateCategoryScore(
-    const string& paperCategories,
-    const string& selectedCategory
-) {
-
-    if (selectedCategory.empty()) {
-        return 0.0;
-    }
-
-    stringstream ss(paperCategories);
-
-    string category;
-
-    while (ss >> category) {
-
-        if (category == selectedCategory) {
-            return 1.0;
-        }
-    }
-
-    return 0.0;
-}
-
-
-// Calculate publication score
-double calculatePublicationScore(
-    const string& journalRef
-) {
-
-    if (journalRef.empty()) {
-        return 0.0;
-    }
-
-    return 1.0;
-}
-
-
-// Calculate version score
-double calculateVersionScore(int versionCount) {
-
-    if (versionCount <= 1) {
-        return 0.0;
-    }
-
-    int revisions = versionCount - 1;
-
-    return min(revisions, 5) / 5.0;
-}
-
-
-// Calculate final score and sort papers
-vector<RankedPaper> rankPapers(
-    const vector<int>& matchingDocuments,
-    const vector<vector<Posting>>& allPostings,
-    const unordered_map<int, PaperInfo>& papers,
-    int totalDocuments,
-    double averageDocumentLength,
-    long long latestDate,
-    const string& selectedCategory
-) {
+    vector<int> phrase;
+    for (int i = 0; i < conceptCount; i++)
+        phrase.push_back(i);
 
     vector<RankedPaper> results;
+    double maxBM25 = 0.0;
+    double minSemantic = 1.0;
+    double maxSemantic = -1.0;
 
-    double minimumBM25 = 1e100;
-    double maximumBM25 = -1e100;
-
-
-    // First calculate BM25 for every matching paper
-    for (int docId : matchingDocuments) {
-
-        auto found = papers.find(docId);
-
-        if (found == papers.end()) {
+    for (int docId : candidates)
+    {
+        if (docId < 0 || docId >= static_cast<int>(papers.size()) ||
+            papers[docId].docId < 0)
             continue;
-        }
+
+        const PaperInfo& paper = papers[docId];
 
         RankedPaper result;
-
         result.docId = docId;
 
-        result.bm25Score =
-            calculateBM25(
-                docId,
-                allPostings,
-                papers,
-                totalDocuments,
-                averageDocumentLength
-            );
+        double matchedIdf = 0.0;
+        double titleIdf = 0.0;
+        int matched = 0;
+        int inTitle = 0;
 
-        minimumBM25 =
-            min(minimumBM25, result.bm25Score);
+        // BM25F: title and abstract are length-normalised separately.
+        for (int i = 0; i < conceptCount; i++)
+        {
+            const Posting* p = findPosting(docId, active[i]->postings);
 
-        maximumBM25 =
-            max(maximumBM25, result.bm25Score);
+            if (p == nullptr)
+                continue;
 
+            double titleNorm = 1.0 - BM25_TITLE_B + BM25_TITLE_B *
+                paper.titleLength / max(1.0, averageTitleLength);
+
+            double abstractNorm = 1.0 - BM25_ABSTRACT_B + BM25_ABSTRACT_B *
+                paper.abstractLength / max(1.0, averageAbstractLength);
+
+            double tf = TITLE_BOOST * p->titleCount / titleNorm +
+                        p->abstractCount / abstractNorm;
+
+            result.bm25Score += idf[i] * tf * (BM25_K1 + 1.0) / (tf + BM25_K1);
+
+            matched++;
+            matchedIdf += idf[i];
+
+            if (p->titleCount > 0)
+            {
+                inTitle++;
+                titleIdf += idf[i];
+            }
+        }
+
+        if (idfTotal > 0.0)
+        {
+            result.coverageScore = matchedIdf / idfTotal;
+            result.titleCoverageScore = titleIdf / idfTotal;
+        }
+
+        bool titlePhrase = false;
+        bool abstractPhrase = false;
+        bool close = false;
+
+        if (matched > 0)
+        {
+            vector<int> titleLabels = labelTokens(paper.titleIds, formToConcept);
+            vector<int> abstractLabels = labelTokens(paper.abstractIds, formToConcept);
+
+            titlePhrase = hasPhrase(titleLabels, phrase);
+            abstractPhrase = hasPhrase(abstractLabels, phrase);
+
+            // Closeness only means something for two or more words.
+            if (conceptCount > 1)
+            {
+                for (const vector<int>* labels : { &titleLabels, &abstractLabels })
+                {
+                    int present = 0;
+                    int window = smallestWindow(*labels, conceptCount, present);
+
+                    if (present < 2)
+                        continue;
+
+                    double closeness = static_cast<double>(present) / window *
+                                       (present - 1) / (conceptCount - 1);
+
+                    result.proximityScore = max(result.proximityScore, closeness);
+
+                    if (present == conceptCount &&
+                        window <= conceptCount + CLOSE_WINDOW_EXTRA)
+                        close = true;
+                }
+
+                if (titlePhrase || abstractPhrase)
+                    result.proximityScore = 1.0;
+            }
+        }
+
+        bool all = conceptCount > 0 && matched == conceptCount;
+
+        if (all && titlePhrase)
+            result.tier = 1;
+        else if (all && inTitle == conceptCount)
+            result.tier = 2;
+        else if (all && conceptCount > 1 && (abstractPhrase || close))
+            result.tier = 3;
+        else if (all)
+            result.tier = 4;
+        else if (result.coverageScore >= MOSTLY_MATCHED)
+            result.tier = 5;
+        else
+            result.tier = 6;
+
+        auto semantic = semanticScores.find(docId);
+
+        if (semantic != semanticScores.end())
+        {
+            result.semanticScore = semantic->second;
+            minSemantic = min(minSemantic, result.semanticScore);
+            maxSemantic = max(maxSemantic, result.semanticScore);
+        }
+
+        maxBM25 = max(maxBM25, result.bm25Score);
         results.push_back(result);
     }
 
+    for (RankedPaper& result : results)
+    {
+        const PaperInfo& paper = papers[result.docId];
 
-    // Now calculate metadata scores
-    for (RankedPaper& result : results) {
+        if (maxBM25 > 0.0)
+            result.normalizedBM25 = result.bm25Score / maxBM25;
 
-        const PaperInfo& paper =
-            papers.at(result.docId);
-
-        // Normalize BM25 between 0 and 1
-        if (maximumBM25 > minimumBM25) {
-
-            result.normalizedBM25 =
-                (result.bm25Score - minimumBM25) /
-                (maximumBM25 - minimumBM25);
-        }
-        else {
-            result.normalizedBM25 = 0.5;
+        // Averaged word vectors give similarities that are all close
+        // together, so stretch them over the candidate set.
+        if (semanticScores.count(result.docId) && maxSemantic > minSemantic)
+        {
+            result.semanticRelative =
+                (result.semanticScore - minSemantic) / (maxSemantic - minSemantic);
         }
 
-        result.recencyScore =
-            calculateRecencyScore(
-                paper.updateDate,
-                latestDate
-            );
+        long long date = paper.day;
+        double recency = 0.0;
 
-        result.categoryScore =
-            calculateCategoryScore(
-                paper.categories,
-                selectedCategory
-            );
+        if (date >= 0 && latestDate >= 0)
+            recency = exp(-static_cast<double>(latestDate - date) / 3650.0);
 
-        result.publicationScore =
-            calculatePublicationScore(
-                paper.journalRef
-            );
-
-        result.versionScore =
-            calculateVersionScore(
-                paper.versionCount
-            );
-
-
-        // Final weighted ranking formula
         result.finalScore =
-
-            0.70 * result.normalizedBM25 +
-
-            0.10 * result.recencyScore +
-
-            0.12 * result.categoryScore +
-
-            0.05 * result.publicationScore +
-
-            0.03 * result.versionScore;
+            W_BM25 * result.normalizedBM25 +
+            W_SEMANTIC * result.semanticRelative +
+            W_COVERAGE * result.coverageScore +
+            W_PROXIMITY * result.proximityScore +
+            W_TITLE * result.titleCoverageScore +
+            W_RECENCY * recency +
+            W_PUBLICATION * (paper.published ? 1.0 : 0.0);
     }
 
-
-    // Sort highest score first
-    sort(
-        results.begin(),
-        results.end(),
-
-        [](const RankedPaper& a, const RankedPaper& b) {
-
-            return a.finalScore > b.finalScore;
-        }
-    );
+    sort(results.begin(), results.end(),
+         [](const RankedPaper& a, const RankedPaper& b)
+         {
+             if (a.tier != b.tier)
+                 return a.tier < b.tier;
+             if (a.finalScore != b.finalScore)
+                 return a.finalScore > b.finalScore;
+             return a.docId < b.docId;
+         });
 
     return results;
 }
 
-#endif
+inline string tierName(int tier)
+{
+    switch (tier)
+    {
+        case 1: return "Exact phrase in title";
+        case 2: return "All words in title";
+        case 3: return "All words, close together";
+        case 4: return "All words present";
+        case 5: return "Most of the query";
+        default: return "Related";
+    }
+}
+
+#endif // RESEARCH_PAPER_RANKING_H
