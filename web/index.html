@@ -17,10 +17,12 @@
     <link rel="stylesheet" href="animations.css">
     <link rel="stylesheet" href="results.css">
     <link rel="stylesheet" href="saved.css">
+    <link rel="stylesheet" href="autocomplete.css">
 
     <script src="animations.js" defer></script>
     <script src="app.js" defer></script>
     <script src="saved.js" defer></script>
+    <script src="autocomplete.js" defer></script>
 
 </head>
 
@@ -96,46 +98,60 @@
 
             </section>
 
-            <form class="search-form"
-                  id="search-form"
-                  role="search"
-                  method="get">
+            <div class="search-wrapper">
 
-                <svg class="search-icon"
-                     width="24"
-                     height="24"
-                     viewBox="0 0 24 24"
-                     fill="none"
-                     stroke="currentColor"
-                     stroke-width="1.8"
-                     stroke-linecap="round"
-                     aria-hidden="true">
+                <form class="search-form"
+                      id="search-form"
+                      role="search"
+                      method="get">
 
-                    <circle cx="10" cy="10" r="7.5"/>
+                    <svg class="search-icon"
+                         width="24"
+                         height="24"
+                         viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="1.8"
+                         stroke-linecap="round"
+                         aria-hidden="true">
 
-                    <path d="M15.5 15.5L21 21"/>
+                        <circle cx="10" cy="10" r="7.5"/>
 
-                </svg>
+                        <path d="M15.5 15.5L21 21"/>
 
-                <label class="sr-only" for="search-input">
-                    Search research papers
-                </label>
+                    </svg>
 
-                <input
-                    type="search"
-                    id="search-input"
-                    name="q"
-                    placeholder="Search titles or abstracts"
-                    autocomplete="off"
-                    maxlength="250"
-                    required
-                >
+                    <label class="sr-only" for="search-input">
+                        Search research papers
+                    </label>
 
-                <button class="search-button" type="submit">
-                    Search
-                </button>
+                    <input
+                        type="search"
+                        id="search-input"
+                        name="q"
+                        placeholder="Search titles or abstracts"
+                        autocomplete="off"
+                        maxlength="250"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-controls="suggestions"
+                        aria-expanded="false"
+                        required
+                    >
 
-            </form>
+                    <button class="search-button" type="submit">
+                        Search
+                    </button>
+
+                </form>
+
+                <ul id="suggestions"
+                    role="listbox"
+                    aria-label="Search suggestions"
+                    hidden>
+                </ul>
+
+            </div>
 
             <nav class="topics"
                  id="topics"
@@ -221,8 +237,6 @@
 
     </main>
 
-    <!-- Saved papers panel -->
-
     <dialog id="saved-dialog"
             aria-labelledby="saved-heading">
 
@@ -262,8 +276,6 @@
         <div id="saved-list"></div>
 
     </dialog>
-
-    <!-- Temporary save notification -->
 
     <div id="save-notification"
          class="save-notification"

@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "search_service.h"
+#include "autocomplete.h"
 
 using json = nlohmann::json;
 
@@ -97,6 +98,76 @@ void registerHealthEndpoint(
                 {"papers", engine.paperCount()},
                 {"mode", engine.searchMode()}
             });
+        }
+    );
+}
+
+
+// ======================================================
+// AUTOCOMPLETE ENDPOINT
+// ======================================================
+
+void registerAutocompleteEndpoint(
+    httplib::Server& server,
+    const Autocomplete& autocomplete
+)
+{
+    server.Get(
+        "/autocomplete",
+
+        [&autocomplete](
+            const httplib::Request& request,
+            httplib::Response& response
+        )
+        {
+            try
+            {
+                const std::string query =
+                    request.get_param_value("q");
+
+                if (query.size() > 1000)
+                {
+                    sendJson(
+                        response,
+                        {{"error", "Query is too long."}},
+                        400
+                    );
+
+                    return;
+                }
+
+                if (query.empty())
+                {
+                    sendJson(response, {
+                        {"suggestions", json::array()}
+                    });
+
+                    return;
+                }
+
+                // Retrieve suggestions from the existing Trie.
+
+                const auto suggestions =
+                    autocomplete.suggest(query);
+
+                sendJson(response, {
+                    {"suggestions", suggestions}
+                });
+            }
+
+            catch (const std::exception& error)
+            {
+                std::cerr
+                    << "Autocomplete error: "
+                    << error.what()
+                    << "\n";
+
+                sendJson(
+                    response,
+                    {{"error", "Could not retrieve suggestions."}},
+                    500
+                );
+            }
         }
     );
 }
@@ -245,8 +316,6 @@ int main(int argc, char* argv[])
             return 1;
         }
 
-        // Optional paths activate hybrid search.
-
         if (argc == 6)
         {
             if (!engine.enableSemanticSearch(
@@ -261,6 +330,25 @@ int main(int argc, char* argv[])
             }
         }
 
+        // Build the Trie once from the collection's titles.
+
+        std::cout << "Building autocomplete Trie...\n";
+
+        Autocomplete autocomplete;
+
+        const fs::path documentsPath =
+            indexFolder / "documents.jsonl";
+
+        if (!autocomplete.build(documentsPath.string()))
+        {
+            std::cerr
+                << "Autocomplete initialization failed.\n";
+
+            return 1;
+        }
+
+        std::cout << "Autocomplete ready.\n";
+
         httplib::Server server;
 
         if (!server.set_mount_point("/", webFolder.string()))
@@ -273,6 +361,8 @@ int main(int argc, char* argv[])
         registerHealthEndpoint(server, engine);
 
         registerSearchEndpoint(server, engine);
+
+        registerAutocompleteEndpoint(server, autocomplete);
 
         std::cout
             << "\nSearch mode: "
@@ -288,6 +378,7 @@ int main(int argc, char* argv[])
             << "\nFolio: http://127.0.0.1:8080/\n"
             << "Health: http://127.0.0.1:8080/health\n"
             << "Search: http://127.0.0.1:8080/search?q=machine\n"
+            << "Autocomplete: http://127.0.0.1:8080/autocomplete?q=mach\n"
             << "\nPress Ctrl+C to stop.\n"
             << std::flush;
 

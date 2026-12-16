@@ -1,0 +1,157 @@
+/* ======================================================
+   AUTOCOMPLETE CONTAINER
+   ====================================================== */
+
+.search-wrapper {
+    position: relative;
+    width: 100%;
+    z-index: 5;
+}
+
+#suggestions {
+    position: absolute;
+
+    top: calc(100% + 10px);
+
+    left: 0;
+    right: 0;
+
+    max-height: min(320px, 40vh);
+
+    overflow-y: auto;
+    overscroll-behavior: contain;
+
+    margin: 0;
+    padding: 8px;
+
+    list-style: none;
+
+    background: var(--surface);
+
+    border: 1px solid #e0e2ed;
+
+    border-radius: 22px;
+
+    box-shadow:
+        0 12px 35px rgba(32, 35, 62, 0.09),
+        0 2px 8px rgba(32, 35, 62, 0.03);
+
+    z-index: 20;
+}
+
+#suggestions[hidden] {
+    display: none;
+}
+
+#suggestions:not([hidden]) {
+    animation: suggestions-enter 0.16s ease;
+}
+
+@keyframes suggestions-enter {
+
+    from {
+        opacity: 0;
+        transform: translateY(-5px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+
+/* ======================================================
+   INDIVIDUAL SUGGESTION
+   ====================================================== */
+
+.suggestion-item {
+    display: flex;
+    align-items: center;
+
+    gap: 14px;
+
+    padding: 13px 17px;
+
+    border-radius: 15px;
+
+    color: var(--text);
+
+    font-size: 15px;
+
+    cursor: pointer;
+
+    transition:
+        background-color 0.15s ease,
+        color 0.15s ease;
+}
+
+.suggestion-item:hover,
+.suggestion-item.selected {
+    background: var(--accent-light);
+    color: var(--accent);
+}
+
+.suggestion-icon {
+    width: 18px;
+    height: 18px;
+
+    flex-shrink: 0;
+
+    color: #858ca8;
+}
+
+.suggestion-text {
+    flex: 1;
+    min-width: 0;
+
+    overflow-wrap: anywhere;
+
+    line-height: 1.4;
+}
+
+.suggestion-completion {
+    font-weight: 600;
+}
+
+.suggestion-arrow {
+    margin-left: auto;
+
+    flex-shrink: 0;
+
+    color: #9197ad;
+
+    font-size: 17px;
+
+    transition: color 0.15s ease;
+}
+
+.suggestion-item:hover .suggestion-arrow,
+.suggestion-item.selected .suggestion-arrow {
+    color: var(--accent);
+}
+
+
+/* ======================================================
+   MOBILE
+   ====================================================== */
+
+@media (max-width: 600px) {
+
+    #suggestions {
+        padding: 6px;
+        border-radius: 18px;
+    }
+
+    .suggestion-item {
+        gap: 10px;
+        padding: 12px;
+
+        font-size: 14px;
+    }
+
+    .suggestion-icon {
+        width: 16px;
+        height: 16px;
+    }
+}
