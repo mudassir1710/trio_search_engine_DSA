@@ -1,15 +1,12 @@
-// Folio HTTP server
-// Serves the frontend and provides access to the paper collection.
-
 #include "third_party/httplib.h"
 #include "third_party/json.hpp"
 
 #include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <sstream>
 #include <string>
-#include <unordered_map>
+#include <stdexcept>
+
+#include "search_service.h"
 
 using json = nlohmann::json;
 
@@ -17,256 +14,297 @@ namespace fs = std::filesystem;
 
 
 // ======================================================
-// 1. DOCUMENT STORE
+// JSON RESPONSE HELPER
 // ======================================================
 
-// Each document ID maps to its byte position in documents.jsonl.
-
-struct DocumentStore
-{
-    fs::path documentsPath;
-
-    std::unordered_map<int, long long> offsets;
-};
-
-
-// ======================================================
-// 2. LOAD DOCUMENT OFFSETS
-// ======================================================
-
-bool loadDocumentStore(
-    const fs::path& indexFolder,
-    DocumentStore& store
+void sendJson(
+    httplib::Response& response,
+    const json& data,
+    int status = 200
 )
 {
-    fs::path offsetsPath =
-        indexFolder / "document_offsets.tsv";
+    response.status = status;
 
-    fs::path documentsPath =
-        indexFolder / "documents.jsonl";
-
-    std::ifstream documents(
-        documentsPath,
-        std::ios::binary
+    response.set_content(
+        data.dump(),
+        "application/json; charset=utf-8"
     );
-
-    if (!documents.is_open())
-    {
-        std::cerr
-            << "Could not open documents file: "
-            << documentsPath
-            << "\n";
-
-        return false;
-    }
-
-    // Find the file size so invalid offsets can be detected.
-
-    documents.seekg(0, std::ios::end);
-
-    long long fileSize = documents.tellg();
-
-    if (fileSize <= 0)
-    {
-        std::cerr << "Documents file is empty or unreadable.\n";
-
-        return false;
-    }
-
-    std::ifstream offsetsFile(offsetsPath);
-
-    if (!offsetsFile.is_open())
-    {
-        std::cerr
-            << "Could not open offsets file: "
-            << offsetsPath
-            << "\n";
-
-        return false;
-    }
-
-    std::string line;
-
-    int lineNumber = 0;
-
-    while (std::getline(offsetsFile, line))
-    {
-        lineNumber++;
-
-        if (line.empty())
-        {
-            continue;
-        }
-
-        std::istringstream row(line);
-
-        int documentId;
-        long long offset;
-
-        if (!(row >> documentId >> offset))
-        {
-            std::cerr
-                << "Invalid offset at line "
-                << lineNumber
-                << "\n";
-
-            return false;
-        }
-
-        if (
-            documentId < 0 ||
-            offset < 0 ||
-            offset >= fileSize
-        )
-        {
-            std::cerr
-                << "Offset outside valid range at line "
-                << lineNumber
-                << "\n";
-
-            return false;
-        }
-
-        // Each document ID should occur exactly once.
-
-        if (!store.offsets.emplace(documentId, offset).second)
-        {
-            std::cerr
-                << "Duplicate document ID: "
-                << documentId
-                << "\n";
-
-            return false;
-        }
-    }
-
-    if (offsetsFile.bad())
-    {
-        std::cerr << "Error reading the offsets file.\n";
-
-        return false;
-    }
-
-    if (store.offsets.empty())
-    {
-        std::cerr << "No document offsets were loaded.\n";
-
-        return false;
-    }
-
-    store.documentsPath = documentsPath;
-
-    return true;
 }
 
 
 // ======================================================
-// 3. HEALTH ENDPOINT
+// PAGINATION VALIDATION
+// ======================================================
+
+int readNumber(
+    const httplib::Request& request,
+    const std::string& name,
+    int defaultValue,
+    int maximum
+)
+{
+    if (!request.has_param(name))
+    {
+        return defaultValue;
+    }
+
+    std::string value = request.get_param_value(name);
+
+    if (
+        value.empty() ||
+        value.size() > 9 ||
+        value.find_first_not_of("0123456789")
+            != std::string::npos
+    )
+    {
+        throw std::invalid_argument(
+            "Invalid " + name + " parameter."
+        );
+    }
+
+    int number = std::stoi(value);
+
+    if (number < 1 || number > maximum)
+    {
+        throw std::invalid_argument(
+            "Invalid " + name + " parameter."
+        );
+    }
+
+    return number;
+}
+
+
+// ======================================================
+// HEALTH ENDPOINT
 // ======================================================
 
 void registerHealthEndpoint(
     httplib::Server& server,
-    const DocumentStore& store
+    const SearchService& engine
 )
 {
     server.Get(
         "/health",
 
-        [&store](
+        [&engine](
             const httplib::Request&,
             httplib::Response& response
         )
         {
-            json result;
-
-            result["ok"] = true;
-
-            result["papers"] = store.offsets.size();
-
-            response.set_content(
-                result.dump(),
-                "application/json; charset=utf-8"
-            );
+            sendJson(response, {
+                {"ok", true},
+                {"papers", engine.paperCount()},
+                {"mode", engine.searchMode()}
+            });
         }
     );
 }
 
 
 // ======================================================
-// 4. MAIN PROGRAM
+// SEARCH ENDPOINT
+// ======================================================
+
+void registerSearchEndpoint(
+    httplib::Server& server,
+    SearchService& engine
+)
+{
+    server.Get(
+        "/search",
+
+        [&engine](
+            const httplib::Request& request,
+            httplib::Response& response
+        )
+        {
+            try
+            {
+                std::string query =
+                    request.get_param_value("q");
+
+                if (
+                    query.empty() ||
+                    query.find_first_not_of(" \t\r\n")
+                        == std::string::npos
+                )
+                {
+                    sendJson(
+                        response,
+                        {{"error", "Enter a search query."}},
+                        400
+                    );
+
+                    return;
+                }
+
+                if (query.size() > 1000)
+                {
+                    sendJson(
+                        response,
+                        {{"error", "Search query is too long."}},
+                        400
+                    );
+
+                    return;
+                }
+
+                int page = readNumber(
+                    request,
+                    "page",
+                    1,
+                    1000000
+                );
+
+                int size = readNumber(
+                    request,
+                    "size",
+                    8,
+                    50
+                );
+
+                json result = engine.search(
+                    query,
+                    page,
+                    size
+                );
+
+                sendJson(response, result);
+            }
+
+            catch (const std::invalid_argument& error)
+            {
+                sendJson(
+                    response,
+                    {{"error", error.what()}},
+                    400
+                );
+            }
+
+            catch (const std::exception& error)
+            {
+                std::cerr
+                    << "Search error: "
+                    << error.what()
+                    << "\n";
+
+                sendJson(
+                    response,
+                    {{"error", "Search could not be completed."}},
+                    500
+                );
+            }
+        }
+    );
+}
+
+
+// ======================================================
+// MAIN PROGRAM
 // ======================================================
 
 int main(int argc, char* argv[])
 {
-    if (argc != 3)
+    if (argc != 4 && argc != 6)
     {
         std::cerr
-            << "Usage: folio_server INDEX_FOLDER WEB_FOLDER\n";
+            << "Usage:\n"
+            << "folio_server INDEX_FOLDER BARREL_FOLDER WEB_FOLDER\n"
+            << "Optional: SEMANTIC_INDEX FASTTEXT_MODEL\n";
 
         return 1;
     }
-
-    // Both paths are supplied when starting the server.
 
     fs::path indexFolder = argv[1];
 
-    fs::path webFolder = argv[2];
+    fs::path barrelFolder = argv[2];
+
+    fs::path webFolder = argv[3];
 
     if (!fs::is_regular_file(webFolder / "index.html"))
     {
-        std::cerr
-            << "Could not find index.html inside "
-            << webFolder
+        std::cerr << "Could not find Folio homepage.\n";
+
+        return 1;
+    }
+
+    try
+    {
+        std::cout << "Starting Folio...\n";
+
+        SearchService engine(
+            indexFolder,
+            barrelFolder
+        );
+
+        if (!engine.initialize())
+        {
+            std::cerr << "Search initialization failed.\n";
+
+            return 1;
+        }
+
+        // Optional paths activate hybrid search.
+
+        if (argc == 6)
+        {
+            if (!engine.enableSemanticSearch(
+                argv[4],
+                argv[5]
+            ))
+            {
+                std::cerr
+                    << "Semantic initialization failed.\n";
+
+                return 1;
+            }
+        }
+
+        httplib::Server server;
+
+        if (!server.set_mount_point("/", webFolder.string()))
+        {
+            std::cerr << "Could not serve frontend.\n";
+
+            return 1;
+        }
+
+        registerHealthEndpoint(server, engine);
+
+        registerSearchEndpoint(server, engine);
+
+        std::cout
+            << "\nSearch mode: "
+            << engine.searchMode()
             << "\n";
 
-        return 1;
+        std::cout
+            << "Collection: "
+            << engine.paperCount()
+            << " papers\n";
+
+        std::cout
+            << "\nFolio: http://127.0.0.1:8080/\n"
+            << "Health: http://127.0.0.1:8080/health\n"
+            << "Search: http://127.0.0.1:8080/search?q=machine\n"
+            << "\nPress Ctrl+C to stop.\n"
+            << std::flush;
+
+        if (!server.listen("127.0.0.1", 8080))
+        {
+            std::cerr << "Could not start HTTP server.\n";
+
+            return 1;
+        }
     }
 
-    std::cout << "Starting Folio server...\n";
-
-    DocumentStore store;
-
-    if (!loadDocumentStore(indexFolder, store))
-    {
-        return 1;
-    }
-
-    std::cout
-        << "Document offsets loaded: "
-        << store.offsets.size()
-        << "\n";
-
-    httplib::Server server;
-
-    // Serve the HTML, CSS, JavaScript and font files.
-
-    if (!server.set_mount_point("/", webFolder.string()))
-    {
-        std::cerr << "Could not serve the web folder.\n";
-
-        return 1;
-    }
-
-    // Register the API routes.
-
-    registerHealthEndpoint(server, store);
-
-    const std::string host = "127.0.0.1";
-
-    const int port = 8080;
-
-    std::cout
-        << "Folio GUI: http://127.0.0.1:8080/\n"
-        << "Health API: http://127.0.0.1:8080/health\n"
-        << "Press Ctrl+C to stop the server.\n"
-        << std::flush;
-
-    if (!server.listen(host, port))
+    catch (const std::exception& error)
     {
         std::cerr
-            << "Could not start server on port "
-            << port
-            << ". Check whether the port is already in use.\n";
+            << "Server error: "
+            << error.what()
+            << "\n";
 
         return 1;
     }
