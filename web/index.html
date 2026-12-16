@@ -13,6 +13,9 @@
     <title>folio · Research Search</title>
 
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="animations.css">
+
+    <script src="animations.js" defer></script>
 </head>
 
 <body>
@@ -55,21 +58,29 @@
             </svg>
 
             <span>Saved</span>
-
             <span id="saved-count">0</span>
 
         </button>
 
     </header>
 
-    <main class="search-page">
+    <main class="search-page" id="search-page">
 
         <div class="search-container">
 
             <section class="hero" id="hero">
 
-                <!-- The animated book will be added here. -->
-                <div id="book-animation" aria-hidden="true"></div>
+                <div id="book-animation" aria-hidden="true">
+
+                    <svg id="book"
+                         viewBox="0 0 260 120"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-linecap="round"
+                         stroke-linejoin="round">
+                    </svg>
+
+                </div>
 
                 <h1>folio</h1>
 
@@ -152,10 +163,47 @@
 
         </div>
 
-        <!-- JavaScript will populate this section with results. -->
         <section id="search-results"
                  aria-label="Search results"
                  hidden>
+
+            <div class="results-toolbar">
+
+                <button id="back-button"
+                        class="back-button"
+                        type="button">
+
+                    <svg width="18"
+                         height="18"
+                         viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="1.7"
+                         stroke-linecap="round"
+                         stroke-linejoin="round"
+                         aria-hidden="true">
+
+                        <path d="M19 12H5"/>
+                        <path d="M12 5L5 12L12 19"/>
+
+                    </svg>
+
+                    Back
+
+                </button>
+
+                <span id="result-count"></span>
+
+            </div>
+
+            <h2 id="query-heading"></h2>
+
+            <div id="results-list"></div>
+
+            <nav id="pagination"
+                 aria-label="Results pages">
+            </nav>
+
         </section>
 
     </main>
