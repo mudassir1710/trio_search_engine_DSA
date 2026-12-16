@@ -1,0 +1,6 @@
+.git
+data
+output_*
+*.exe
+*.zip
+models

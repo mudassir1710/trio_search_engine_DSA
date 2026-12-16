@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -741,7 +742,19 @@ int main(int argc, char* argv[])
             << "\nPress Ctrl+C to stop.\n"
             << std::flush;
 
-        if (!server.listen("127.0.0.1", 8080))
+        // Railway (and most hosts) provide the port in PORT and
+        // need the server to listen on all interfaces.
+        int port = 8080;
+        if (const char* portValue = std::getenv("PORT"))
+        {
+            int parsed = std::atoi(portValue);
+            if (parsed > 0 && parsed < 65536) port = parsed;
+        }
+        const char* hostValue = std::getenv("HOST");
+        const std::string host = hostValue ? hostValue : "127.0.0.1";
+        std::cout << "Listening on " << host << ":" << port << "\n" << std::flush;
+
+        if (!server.listen(host, port))
         {
             std::cerr << "Could not start HTTP server.\n";
 
