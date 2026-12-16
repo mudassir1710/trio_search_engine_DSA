@@ -1,0 +1,378 @@
+/* ======================================================
+   SEARCH RESULTS
+   ====================================================== */
+
+#results-list {
+    width: 100%;
+}
+
+#query-heading {
+    font-size: 40px;
+    margin-bottom: 24px;
+}
+
+#result-count {
+    font-size: 13px;
+    color: var(--muted);
+    text-align: right;
+}
+
+
+/* ======================================================
+   INDIVIDUAL RESEARCH PAPER
+   ====================================================== */
+
+.paper {
+    padding: 25px 0;
+
+    border-top: 1px solid var(--border);
+
+    overflow-wrap: anywhere;
+
+    animation: paper-appear 0.3s ease both;
+}
+
+.paper:last-child {
+    border-bottom: 1px solid var(--border);
+}
+
+@keyframes paper-appear {
+
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+
+/* ======================================================
+   PAPER TITLE
+   ====================================================== */
+
+.paper-title {
+    margin: 0;
+
+    font-family: Georgia, "Times New Roman", serif;
+
+    font-size: 22px;
+    font-weight: 400;
+
+    line-height: 1.4;
+}
+
+.paper-title a {
+    color: #293f9f;
+
+    transition: color 0.2s ease;
+}
+
+.paper-title a:hover {
+    color: #172873;
+}
+
+.paper-title a:hover .external-arrow {
+    transform: translate(2px, -2px);
+}
+
+.external-arrow {
+    display: inline-block;
+
+    margin-left: 6px;
+
+    font-family: var(--sans);
+    font-size: 15px;
+
+    transition: transform 0.2s ease;
+}
+
+
+/* ======================================================
+   SEARCH TERM HIGHLIGHTING
+   ====================================================== */
+
+.paper-title mark {
+    background: transparent;
+    color: inherit;
+
+    text-decoration: underline;
+    text-decoration-color: #8291ed;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 4px;
+}
+
+
+/* ======================================================
+   AUTHORS AND METADATA
+   ====================================================== */
+
+.paper-authors {
+    margin: 9px 0 5px;
+
+    color: #505365;
+
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.paper-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+
+    gap: 8px;
+
+    color: var(--muted);
+
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+
+/* ======================================================
+   ABSTRACT
+   ====================================================== */
+
+.paper-abstract {
+    margin-top: 15px;
+}
+
+.paper-abstract summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+
+    cursor: pointer;
+
+    color: var(--accent);
+
+    font-size: 14px;
+
+    list-style: none;
+
+    user-select: none;
+}
+
+.paper-abstract summary::-webkit-details-marker {
+    display: none;
+}
+
+.paper-abstract summary::after {
+    content: "";
+
+    width: 6px;
+    height: 6px;
+
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+
+    transform: rotate(45deg) translateY(-2px);
+
+    transition: transform 0.2s ease;
+}
+
+.paper-abstract[open] summary::after {
+    transform: rotate(225deg) translate(-1px, -1px);
+}
+
+.paper-abstract summary:hover {
+    color: var(--accent-hover);
+}
+
+.paper-abstract p {
+    margin: 14px 0 0;
+
+    color: #505365;
+
+    font-size: 15px;
+
+    line-height: 1.8;
+
+    animation: abstract-appear 0.25s ease;
+}
+
+@keyframes abstract-appear {
+
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+
+/* ======================================================
+   PAGINATION
+   ====================================================== */
+
+#pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    flex-wrap: wrap;
+
+    gap: 8px;
+
+    margin: 34px 0 12px;
+}
+
+#pagination:empty {
+    display: none;
+}
+
+.page-button {
+    min-width: 38px;
+    height: 38px;
+
+    padding: 0 13px;
+
+    border: 1px solid var(--border);
+    border-radius: 22px;
+
+    background: transparent;
+
+    color: var(--text);
+
+    font-size: 14px;
+
+    transition:
+        background-color 0.2s ease,
+        border-color 0.2s ease,
+        color 0.2s ease;
+}
+
+.page-button:hover:not(:disabled) {
+    background: var(--accent-light);
+
+    border-color: #aab4ed;
+
+    color: var(--accent);
+}
+
+.page-button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
+}
+
+.page-button:disabled:not(.active) {
+    opacity: 0.4;
+}
+
+
+/* ======================================================
+   EMPTY, LOADING AND ERROR STATES
+   ====================================================== */
+
+#search-message {
+    padding: 36px 0;
+
+    border-top: 1px solid var(--border);
+
+    color: var(--muted);
+
+    font-size: 15px;
+    line-height: 1.7;
+
+    overflow-wrap: anywhere;
+}
+
+#search-message.error {
+    color: #983b4d;
+}
+
+#search-message.loading::before {
+    content: "";
+
+    display: inline-block;
+
+    width: 13px;
+    height: 13px;
+
+    margin-right: 10px;
+
+    border: 2px solid #d7dcf7;
+    border-top-color: var(--accent);
+    border-radius: 50%;
+
+    vertical-align: middle;
+
+    animation: spinner 0.8s linear infinite;
+}
+
+@keyframes spinner {
+
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+
+/* ======================================================
+   FOOTER
+   ====================================================== */
+
+#connection-status {
+    font-size: 13px;
+    color: var(--muted);
+}
+
+#connection-status.offline {
+    color: #983b4d;
+}
+
+
+/* ======================================================
+   RESPONSIVE DESIGN
+   ====================================================== */
+
+@media (max-width: 600px) {
+
+    .paper {
+        padding: 20px 0;
+    }
+
+    .paper-title {
+        font-size: 19px;
+    }
+
+    .paper-authors {
+        font-size: 13px;
+    }
+
+    .paper-abstract p {
+        font-size: 14px;
+    }
+
+    #query-heading {
+        font-size: 34px;
+    }
+
+    #result-count {
+        font-size: 12px;
+    }
+
+    #pagination {
+        gap: 6px;
+    }
+
+    .page-button {
+        min-width: 34px;
+        height: 34px;
+        padding: 0 10px;
+        font-size: 13px;
+    }
+
+    #connection-status {
+        font-size: 11px;
+    }
+}
