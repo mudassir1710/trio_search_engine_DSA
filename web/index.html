@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <meta name="description"
+          content="Search and explore research papers with folio.">
+
+    <title>folio · Research Search</title>
+
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="animations.css">
+    <link rel="stylesheet" href="results.css">
+    <link rel="stylesheet" href="saved.css">
+    <link rel="stylesheet" href="autocomplete.css">
+    <link rel="stylesheet" href="footer.css">
+    <link rel="stylesheet" href="add-paper.css">
+
+    <script src="animations.js" defer></script>
+    <script src="app.js" defer></script>
+    <script src="saved.js" defer></script>
+    <script src="autocomplete.js" defer></script>
+    <script src="add-paper.js" defer></script>
+
+</head>
+
+<body>
+
+    <header class="site-header">
+
+        <a href="./" class="brand" aria-label="Folio homepage">
+
+            <svg class="brand-icon"
+                 viewBox="0 0 32 30"
+                 fill="currentColor"
+                 aria-hidden="true">
+
+                <path d="M0 6L14 11V29L0 24Z"/>
+                <path d="M17 11L31 6V24L17 29Z"/>
+                <path d="M6 0L15 7L26 0V5L15 9L6 5Z"/>
+
+            </svg>
+
+            <span>folio</span>
+
+        </a>
+
+        <div class="header-actions">
+
+            <button id="open-add-paper"
+                    class="add-paper-button"
+                    type="button">
+
+                <svg width="17"
+                     height="17"
+                     viewBox="0 0 24 24"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="1.8"
+                     stroke-linecap="round"
+                     aria-hidden="true">
+
+                    <path d="M12 5V19M5 12H19"/>
+
+                </svg>
+
+                Add paper
+
+            </button>
+
+            <button class="saved-button"
+                    id="saved-button"
+                    type="button">
+
+                <svg width="16"
+                     height="20"
+                     viewBox="0 0 16 20"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="1.5"
+                     stroke-linejoin="round"
+                     aria-hidden="true">
+
+                    <path d="M2 2H14V18L8 14L2 18Z"/>
+
+                </svg>
+
+                <span>Saved</span>
+
+                <span id="saved-count">0</span>
+
+            </button>
+
+        </div>
+
+    </header>
+
+    <main class="search-page" id="search-page">
+
+        <div class="search-container">
+
+            <section class="hero" id="hero">
+
+                <div id="book-animation" aria-hidden="true">
+
+                    <svg id="book"
+                         viewBox="0 0 260 120"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-linecap="round"
+                         stroke-linejoin="round">
+                    </svg>
+
+                </div>
+
+                <h1>folio</h1>
+
+                <p class="subtitle">
+                    Search research papers from arXiv.
+                </p>
+
+            </section>
+
+            <div class="search-wrapper">
+
+                <form class="search-form"
+                      id="search-form"
+                      role="search"
+                      method="get">
+
+                    <svg class="search-icon"
+                         width="24"
+                         height="24"
+                         viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="1.8"
+                         stroke-linecap="round"
+                         aria-hidden="true">
+
+                        <circle cx="10" cy="10" r="7.5"/>
+                        <path d="M15.5 15.5L21 21"/>
+
+                    </svg>
+
+                    <label class="sr-only" for="search-input">
+                        Search research papers
+                    </label>
+
+                    <input
+                        type="search"
+                        id="search-input"
+                        name="q"
+                        placeholder="Search titles or abstracts"
+                        autocomplete="off"
+                        maxlength="250"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-controls="suggestions"
+                        aria-expanded="false"
+                        required
+                    >
+
+                    <button class="search-button" type="submit">
+                        Search
+                    </button>
+
+                </form>
+
+                <ul id="suggestions"
+                    role="listbox"
+                    aria-label="Search suggestions"
+                    hidden>
+                </ul>
+
+            </div>
+
+            <nav class="topics"
+                 id="topics"
+                 aria-label="Suggested research topics">
+
+                <a href="?q=machine+learning">Machine learning</a>
+                <a href="?q=black+holes">Black holes</a>
+                <a href="?q=graph+theory">Graph theory</a>
+                <a href="?q=quantum+computing">Quantum computing</a>
+                <a href="?q=fluid+dynamics">Fluid dynamics</a>
+                <a href="?q=time+series">Time series</a>
+
+            </nav>
+
+        </div>
+
+        <section id="search-results"
+                 aria-label="Search results"
+                 hidden>
+
+            <div class="results-toolbar">
+
+                <button id="back-button"
+                        class="back-button"
+                        type="button">
+
+                    <svg width="18"
+                         height="18"
+                         viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="1.7"
+                         stroke-linecap="round"
+                         stroke-linejoin="round"
+                         aria-hidden="true">
+
+                        <path d="M19 12H5"/>
+                        <path d="M12 5L5 12L12 19"/>
+
+                    </svg>
+
+                    Back
+
+                </button>
+
+                <span id="result-count" role="status"></span>
+
+            </div>
+
+            <h2 id="query-heading"></h2>
+
+            <div id="search-message"
+                 role="status"
+                 hidden>
+            </div>
+
+            <div id="results-list"></div>
+
+            <nav id="pagination"
+                 aria-label="Results pages">
+            </nav>
+
+        </section>
+
+    </main>
+
+    <!-- Saved papers -->
+
+    <dialog id="saved-dialog"
+            aria-labelledby="saved-heading">
+
+        <header class="saved-header">
+
+            <h2 id="saved-heading">Saved papers</h2>
+
+            <button id="close-saved"
+                    class="close-saved"
+                    type="button"
+                    aria-label="Close saved papers">
+
+                <svg width="20"
+                     height="20"
+                     viewBox="0 0 24 24"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="1.6"
+                     stroke-linecap="round"
+                     aria-hidden="true">
+
+                    <path d="M6 6L18 18"/>
+                    <path d="M18 6L6 18"/>
+
+                </svg>
+
+            </button>
+
+        </header>
+
+        <p id="saved-feedback" role="status"></p>
+
+        <div id="saved-list"></div>
+
+    </dialog>
+
+    <div id="save-notification"
+         class="save-notification"
+         role="status"
+         aria-live="polite">
+    </div>
+
+    <!-- Administrator and document insertion -->
+
+    <dialog id="paper-dialog"
+            aria-labelledby="paper-dialog-heading">
+
+        <div class="paper-dialog-content">
+
+            <header class="paper-dialog-header">
+
+                <h2 id="paper-dialog-heading">
+                    Add paper
+                </h2>
+
+                <button type="button"
+                        id="close-paper-dialog"
+                        aria-label="Close add paper">
+
+                    <svg width="20"
+                         height="20"
+                         viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="1.6"
+                         stroke-linecap="round"
+                         aria-hidden="true">
+
+                        <path d="M6 6L18 18M18 6L6 18"/>
+
+                    </svg>
+
+                </button>
+
+            </header>
+
+            <form id="admin-form">
+
+                <p class="paper-description">
+                    Enter the administrator password to add
+                    research papers to the collection.
+                </p>
+
+                <label for="admin-password">
+                    Administrator password
+                </label>
+
+                <input id="admin-password"
+                       type="password"
+                       autocomplete="off"
+                       placeholder="Enter password"
+                       required>
+
+                <button class="paper-primary"
+                        id="verify-admin"
+                        type="submit">
+                    Continue
+                </button>
+
+            </form>
+
+            <form id="paper-form" hidden>
+
+                <div class="paper-methods"
+                     role="group"
+                     aria-label="Choose input method">
+
+                    <button type="button"
+                            data-method="manual"
+                            aria-pressed="true">
+                        Manual
+                    </button>
+
+                    <button type="button"
+                            data-method="json"
+                            aria-pressed="false">
+                        JSON file
+                    </button>
+
+                    <button type="button"
+                            data-method="txt"
+                            aria-pressed="false">
+                        Text file
+                    </button>
+
+                </div>
+
+                <div id="paper-upload" hidden>
+
+                    <label for="paper-file">
+                        Choose a document
+                    </label>
+
+                    <input type="file" id="paper-file">
+
+                    <p id="upload-help"
+                       class="paper-description">
+                    </p>
+
+                </div>
+
+                <label for="paper-title">Title</label>
+
+                <input type="text"
+                       id="paper-title"
+                       maxlength="250"
+                       placeholder="Research paper title"
+                       required>
+
+                <label for="paper-authors">Authors</label>
+
+                <input type="text"
+                       id="paper-authors"
+                       maxlength="1000"
+                       placeholder="Separate authors with commas"
+                       required>
+
+                <label for="paper-abstract">Abstract</label>
+
+                <textarea id="paper-abstract"
+                          maxlength="20000"
+                          rows="5"
+                          placeholder="Enter the paper abstract"
+                          required></textarea>
+
+                <label for="paper-url">Paper URL</label>
+
+                <input type="url"
+                       id="paper-url"
+                       maxlength="2048"
+                       placeholder="https://arxiv.org/abs/..."
+                       required>
+
+                <button class="paper-primary"
+                        id="submit-paper"
+                        type="submit">
+                    Add to collection
+                </button>
+
+            </form>
+
+            <p id="paper-feedback"
+               role="status"
+               aria-live="polite"
+               hidden>
+            </p>
+
+            <button id="view-added-paper"
+                    class="paper-primary"
+                    type="button"
+                    hidden>
+                View paper
+            </button>
+
+        </div>
+
+    </dialog>
+
+    <footer class="site-footer">
+
+        <span id="collection-info">
+            arXiv collection
+        </span>
+
+        <a class="github-link"
+           href="https://github.com/mudassir1710/trio_search_engine_DSA"
+           target="_blank"
+           rel="noopener noreferrer"
+           aria-label="View our project on GitHub"
+           title="View project on GitHub">
+
+            <svg viewBox="0 0 16 16"
+                 fill="currentColor"
+                 aria-hidden="true">
+
+                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54
+                2.29 6.53 5.47 7.59.4.07.55-.17.55-.38
+                0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49
+                -2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15
+                -.68-.52-.01-.53.63-.01 1.08.58 1.23.82
+                .72 1.21 1.87.87 2.33.66.07-.52.28-.87
+                .51-1.07-1.78-.2-3.64-.89-3.64-3.95
+                0-.87.31-1.59.82-2.15-.08-.2-.36-1.02
+                .08-2.12 0 0 .67-.21 2.2.82a7.65 7.65
+                0 0 1 2-.27c.68 0 1.36.09 2 .27
+                1.53-1.04 2.2-.82 2.2-.82.44 1.1.16
+                1.92.08 2.12.51.56.82 1.27.82 2.15
+                0 3.07-1.87 3.75-3.65 3.95.29.25.54
+                .73.54 1.48 0 1.07-.01 1.93-.01 2.2
+                0 .21.15.46.55.38A8.013 8.013 0
+                0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+
+            </svg>
+
+        </a>
+
+        <span id="connection-status"
+              role="status">
+        </span>
+
+    </footer>
+
+</body>
+
+</html>

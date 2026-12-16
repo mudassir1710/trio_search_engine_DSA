@@ -1,0 +1,135 @@
+/* ======================================================
+   Prevent horizontal layout shifts when scrolling
+   ====================================================== */
+
+html {
+    scrollbar-gutter: stable;
+}
+
+/* Fallback for older browsers */
+
+@supports not (scrollbar-gutter: stable) {
+    html {
+        overflow-y: scroll;
+    }
+}
+
+/* Keep autocomplete content aligned when scrolling */
+
+#suggestions {
+    scrollbar-gutter: stable;
+}
+
+
+/* ======================================================
+   Footer layout
+   ====================================================== */
+
+.site-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 16px;
+}
+
+#collection-info {
+    margin-right: auto;
+}
+
+#connection-status {
+    order: 1;
+    text-align: right;
+}
+
+
+/* ======================================================
+   GitHub repository link
+   ====================================================== */
+
+.github-link {
+    order: 2;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 34px;
+    height: 34px;
+
+    flex-shrink: 0;
+
+    color: var(--muted);
+    text-decoration: none;
+
+    border-radius: 50%;
+
+    transition:
+        color 180ms ease,
+        background-color 180ms ease,
+        transform 180ms ease;
+}
+
+.github-link svg {
+    width: 19px;
+    height: 19px;
+}
+
+.github-link:hover {
+    color: var(--accent);
+    background-color: rgba(57, 75, 190, 0.07);
+    transform: translateY(-2px);
+}
+
+.github-link:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+
+
+/* ======================================================
+   Mobile layout
+   ====================================================== */
+
+@media (max-width: 600px) {
+
+    .site-footer {
+        display: grid;
+        grid-template-columns: 1fr auto;
+
+        padding: 14px 0;
+        gap: 5px 12px;
+    }
+
+    #collection-info {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    #connection-status {
+        grid-column: 1;
+        grid-row: 2;
+
+        text-align: left;
+    }
+
+    .github-link {
+        grid-column: 2;
+        grid-row: 1 / 3;
+    }
+}
+
+
+/* ======================================================
+   Accessibility
+   ====================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+
+    .github-link {
+        transition: none;
+    }
+
+    .github-link:hover {
+        transform: none;
+    }
+}
