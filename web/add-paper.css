@@ -1,0 +1,379 @@
+/* ======================================================
+   HEADER ACTIONS
+   ====================================================== */
+
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 26px;
+}
+
+.add-paper-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+
+    padding: 8px 13px;
+
+    border: 1px solid var(--border);
+    border-radius: 30px;
+
+    background: transparent;
+    color: var(--text);
+
+    font: inherit;
+    font-size: 14px;
+
+    cursor: pointer;
+
+    transition:
+        color 180ms ease,
+        border-color 180ms ease,
+        background-color 180ms ease;
+}
+
+.add-paper-button:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: rgba(57, 75, 190, 0.04);
+}
+
+
+/* ======================================================
+   DIALOG
+   ====================================================== */
+
+#paper-dialog {
+    width: min(500px, 92%);
+    max-height: 88vh;
+    max-height: 88dvh;
+
+    padding: 0;
+
+    border: 1px solid var(--border);
+    border-radius: 24px;
+
+    background: var(--background);
+    color: var(--text);
+
+    overflow-y: auto;
+
+    box-shadow:
+        0 24px 80px rgba(29, 30, 70, 0.15);
+}
+
+#paper-dialog[open] {
+    animation: paper-dialog-enter 220ms ease;
+}
+
+#paper-dialog::backdrop {
+    background: rgba(25, 27, 50, 0.22);
+    backdrop-filter: blur(5px);
+}
+
+#paper-dialog [hidden] {
+    display: none !important;
+}
+
+@keyframes paper-dialog-enter {
+    from {
+        opacity: 0;
+        transform: translateY(12px) scale(0.985);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.paper-dialog-content {
+    padding: 30px 34px 34px;
+}
+
+.paper-dialog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    margin-bottom: 20px;
+}
+
+.paper-dialog-header h2 {
+    margin: 0;
+
+    font-family: var(--serif);
+    font-style: italic;
+    font-weight: 400;
+    font-size: 42px;
+    line-height: 1.1;
+}
+
+#close-paper-dialog {
+    display: grid;
+    place-items: center;
+
+    width: 34px;
+    height: 34px;
+
+    border: none;
+    border-radius: 50%;
+
+    background: transparent;
+    color: var(--muted);
+
+    cursor: pointer;
+}
+
+#close-paper-dialog:hover {
+    background: rgba(57, 75, 190, 0.08);
+    color: var(--accent);
+}
+
+.paper-description {
+    color: var(--muted);
+
+    font-size: 14px;
+    line-height: 1.6;
+
+    margin: 0 0 20px;
+}
+
+
+/* ======================================================
+   FORM FIELDS
+   ====================================================== */
+
+#paper-dialog label {
+    display: block;
+
+    font-size: 13px;
+    font-weight: 500;
+
+    margin: 17px 0 7px;
+}
+
+#paper-dialog input,
+#paper-dialog textarea {
+    display: block;
+
+    width: 100%;
+    box-sizing: border-box;
+
+    padding: 12px 14px;
+
+    background: var(--surface);
+    color: var(--text);
+
+    border: 1px solid var(--border);
+    border-radius: 12px;
+
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.5;
+
+    transition:
+        border-color 160ms ease,
+        box-shadow 160ms ease;
+}
+
+#paper-dialog textarea {
+    resize: vertical;
+    min-height: 110px;
+}
+
+#paper-dialog input:focus,
+#paper-dialog textarea:focus {
+    outline: none;
+
+    border-color: var(--accent);
+
+    box-shadow:
+        0 0 0 3px rgba(57, 75, 190, 0.1);
+}
+
+#paper-dialog button:focus-visible,
+.add-paper-button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+
+
+/* ======================================================
+   INPUT METHODS
+   ====================================================== */
+
+.paper-methods {
+    display: flex;
+    gap: 4px;
+
+    padding: 4px;
+
+    border: 1px solid var(--border);
+    border-radius: 14px;
+}
+
+.paper-methods button {
+    flex: 1;
+
+    padding: 10px 5px;
+
+    border: none;
+    border-radius: 10px;
+
+    font: inherit;
+    font-size: 13px;
+
+    color: var(--muted);
+    background: transparent;
+
+    cursor: pointer;
+}
+
+.paper-methods button[aria-pressed="true"] {
+    background: var(--surface);
+    color: var(--accent);
+
+    box-shadow:
+        0 1px 5px rgba(25, 27, 50, 0.1);
+}
+
+#paper-file::file-selector-button {
+    padding: 7px 11px;
+
+    margin-right: 10px;
+
+    border: 1px solid var(--border);
+    border-radius: 8px;
+
+    background: var(--background);
+    color: var(--text);
+
+    cursor: pointer;
+}
+
+#upload-help {
+    margin-top: 8px;
+    margin-bottom: 12px;
+
+    font-size: 12px;
+}
+
+
+/* ======================================================
+   SUBMISSION AND FEEDBACK
+   ====================================================== */
+
+.paper-primary {
+    display: block;
+
+    width: 100%;
+
+    margin-top: 24px;
+    padding: 13px 20px;
+
+    border: none;
+    border-radius: 30px;
+
+    background: var(--accent);
+    color: white;
+
+    font: inherit;
+    font-size: 14px;
+
+    cursor: pointer;
+
+    transition:
+        opacity 160ms ease,
+        transform 160ms ease;
+}
+
+.paper-primary:hover {
+    opacity: 0.92;
+    transform: translateY(-1px);
+}
+
+#paper-dialog button:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+
+#paper-feedback {
+    margin: 18px 0 0;
+
+    font-size: 14px;
+    line-height: 1.6;
+
+    overflow-wrap: anywhere;
+}
+
+#paper-feedback.error {
+    color: #a23737;
+}
+
+#paper-feedback.success {
+    color: #28734b;
+}
+
+#paper-feedback.info {
+    color: var(--muted);
+}
+
+
+/* ======================================================
+   RESPONSIVE LAYOUT
+   ====================================================== */
+
+@media (max-width: 600px) {
+
+    .header-actions {
+        gap: 12px;
+    }
+
+    .add-paper-button {
+        padding: 7px 10px;
+        font-size: 12px;
+    }
+
+    .paper-dialog-content {
+        padding: 23px;
+    }
+
+    .paper-dialog-header h2 {
+        font-size: 36px;
+    }
+
+    #paper-dialog input,
+    #paper-dialog textarea {
+        font-size: 16px;
+    }
+}
+
+@media (max-width: 380px) {
+
+    .header-actions {
+        gap: 7px;
+    }
+
+    .add-paper-button {
+        padding: 6px 8px;
+        gap: 3px;
+    }
+
+    .header-actions .saved-button {
+        font-size: 12px;
+        gap: 4px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    #paper-dialog[open] {
+        animation: none;
+    }
+
+    .paper-primary,
+    .add-paper-button {
+        transition: none;
+    }
+}
