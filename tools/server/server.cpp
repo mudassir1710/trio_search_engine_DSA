@@ -1,13 +1,17 @@
 #include "third_party/httplib.h"
 #include "third_party/json.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <iostream>
-#include <string>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "search_service.h"
 #include "autocomplete.h"
+#include "incremental_index.h"
 
 using json = nlohmann::json;
 
@@ -25,6 +29,11 @@ void sendJson(
 )
 {
     response.status = status;
+
+    response.set_header(
+        "Cache-Control",
+        "no-store"
+    );
 
     response.set_content(
         data.dump(),
@@ -49,7 +58,8 @@ int readNumber(
         return defaultValue;
     }
 
-    std::string value = request.get_param_value(name);
+    std::string value =
+        request.get_param_value(name);
 
     if (
         value.empty() ||
@@ -82,21 +92,35 @@ int readNumber(
 
 void registerHealthEndpoint(
     httplib::Server& server,
-    const SearchService& engine
+    const SearchService& engine,
+    const IncrementalIndex& addedPapers
 )
 {
     server.Get(
         "/health",
 
-        [&engine](
+        [&engine, &addedPapers](
             const httplib::Request&,
             httplib::Response& response
         )
         {
+            size_t addedCount =
+                addedPapers.paperCount();
+
             sendJson(response, {
                 {"ok", true},
-                {"papers", engine.paperCount()},
-                {"mode", engine.searchMode()}
+
+                {"papers",
+                    engine.paperCount() + addedCount},
+
+                {"base_papers",
+                    engine.paperCount()},
+
+                {"added_papers",
+                    addedCount},
+
+                {"mode",
+                    engine.searchMode()}
             });
         }
     );
@@ -127,11 +151,9 @@ void registerAutocompleteEndpoint(
 
                 if (query.size() > 1000)
                 {
-                    sendJson(
-                        response,
-                        {{"error", "Query is too long."}},
-                        400
-                    );
+                    sendJson(response, {
+                        {"error", "Query is too long."}
+                    }, 400);
 
                     return;
                 }
@@ -145,8 +167,6 @@ void registerAutocompleteEndpoint(
                     return;
                 }
 
-                // Retrieve suggestions from the existing Trie.
-
                 const auto suggestions =
                     autocomplete.suggest(query);
 
@@ -154,7 +174,6 @@ void registerAutocompleteEndpoint(
                     {"suggestions", suggestions}
                 });
             }
-
             catch (const std::exception& error)
             {
                 std::cerr
@@ -162,14 +181,279 @@ void registerAutocompleteEndpoint(
                     << error.what()
                     << "\n";
 
-                sendJson(
-                    response,
-                    {{"error", "Could not retrieve suggestions."}},
-                    500
-                );
+                sendJson(response, {
+                    {"error",
+                     "Could not retrieve suggestions."}
+                }, 500);
             }
         }
     );
+}
+
+
+// ======================================================
+// DOCUMENT INSERTION ENDPOINT
+// ======================================================
+
+void registerDocumentEndpoint(
+    httplib::Server& server,
+    IncrementalIndex& addedPapers
+)
+{
+    server.Post(
+        "/documents",
+
+        [&addedPapers](
+            const httplib::Request& request,
+            httplib::Response& response
+        )
+        {
+            try
+            {
+                // Accept JSON requests only.
+
+                std::string contentType =
+                    request.get_header_value(
+                        "Content-Type"
+                    );
+
+                const size_t separator =
+                    contentType.find(';');
+
+                if (separator != std::string::npos)
+                {
+                    contentType.resize(separator);
+                }
+
+                while (!contentType.empty() &&
+                       contentType.back() == ' ')
+                {
+                    contentType.pop_back();
+                }
+
+                if (contentType != "application/json")
+                {
+                    sendJson(response, {
+                        {"ok", false},
+                        {"error",
+                         "Content-Type must be application/json."}
+                    }, 415);
+
+                    return;
+                }
+
+                // Avoid processing excessively large requests.
+
+                if (request.body.size() > 131072)
+                {
+                    sendJson(response, {
+                        {"ok", false},
+                        {"error", "Document is too large."}
+                    }, 413);
+
+                    return;
+                }
+
+                json paper = json::parse(
+                    request.body,
+                    nullptr,
+                    false
+                );
+
+                if (paper.is_discarded() ||
+                    !paper.is_object())
+                {
+                    sendJson(response, {
+                        {"ok", false},
+                        {"error", "Invalid JSON document."}
+                    }, 400);
+
+                    return;
+                }
+
+                // The incremental index validates, stores
+                // and indexes the document.
+
+                std::string id =
+                    addedPapers.add(paper);
+
+                std::cout
+                    << "Document added: "
+                    << id
+                    << "\n"
+                    << std::flush;
+
+                sendJson(response, {
+                    {"ok", true},
+                    {"id", id}
+                }, 201);
+            }
+
+            catch (const std::invalid_argument& error)
+            {
+                sendJson(response, {
+                    {"ok", false},
+                    {"error", error.what()}
+                }, 400);
+            }
+
+            catch (const std::exception& error)
+            {
+                std::cerr
+                    << "Insertion error: "
+                    << error.what()
+                    << "\n";
+
+                sendJson(response, {
+                    {"ok", false},
+                    {"error",
+                     "Could not store the document."}
+                }, 500);
+            }
+        }
+    );
+}
+
+
+// ======================================================
+// COMBINED SEARCH
+// ======================================================
+
+json searchCollection(
+    SearchService& engine,
+    const IncrementalIndex& addedPapers,
+    const std::string& query,
+    int page,
+    int pageSize
+)
+{
+    using Clock = std::chrono::steady_clock;
+
+    const auto start = Clock::now();
+
+    // Search the smaller incremental inverted index.
+
+    std::vector<json> localResults =
+        addedPapers.search(query);
+
+    // Most searches will have no matching local papers.
+    // In that case, use the existing engine directly.
+
+    if (localResults.empty())
+    {
+        json result =
+            engine.search(query, page, pageSize);
+
+        result["took_ms"] =
+            std::chrono::duration<double, std::milli>(
+                Clock::now() - start
+            ).count();
+
+        return result;
+    }
+
+    // Newly added matching papers appear first.
+    // The original engine retains its own ranking order.
+
+    const size_t offset =
+        static_cast<size_t>(page - 1) * pageSize;
+
+    const size_t limit =
+        static_cast<size_t>(pageSize);
+
+    const size_t localCount =
+        localResults.size();
+
+    json combined = json::array();
+
+    // Collect any local papers belonging to this page.
+
+    if (offset < localCount)
+    {
+        const size_t end =
+            std::min(offset + limit, localCount);
+
+        for (size_t i = offset; i < end; ++i)
+        {
+            combined.push_back(localResults[i]);
+        }
+    }
+
+    // Calculate where the remaining results begin
+    // inside the original search engine's result list.
+
+    const size_t baseOffset =
+        offset > localCount
+            ? offset - localCount
+            : 0;
+
+    const int basePage =
+        static_cast<int>(baseOffset / limit) + 1;
+
+    const size_t skip =
+        baseOffset % limit;
+
+    json baseResult =
+        engine.search(query, basePage, pageSize);
+
+    const size_t baseTotal =
+        baseResult.at("total").get<size_t>();
+
+    const json& baseItems =
+        baseResult.at("results");
+
+    // Fill the remaining spaces using the original index.
+
+    for (
+        size_t i = skip;
+        i < baseItems.size() && combined.size() < limit;
+        ++i
+    )
+    {
+        combined.push_back(baseItems.at(i));
+    }
+
+    // A shifted page may overlap two original pages.
+    // Fetch the second page only when necessary.
+
+    const size_t nextBaseOffset =
+        static_cast<size_t>(basePage) * limit;
+
+    if (
+        combined.size() < limit &&
+        nextBaseOffset < baseTotal
+    )
+    {
+        json nextResult =
+            engine.search(
+                query,
+                basePage + 1,
+                pageSize
+            );
+
+        for (const auto& paper :
+             nextResult.at("results"))
+        {
+            if (combined.size() >= limit)
+            {
+                break;
+            }
+
+            combined.push_back(paper);
+        }
+    }
+
+    const double milliseconds =
+        std::chrono::duration<double, std::milli>(
+            Clock::now() - start
+        ).count();
+
+    return {
+        {"took_ms", milliseconds},
+        {"total", baseTotal + localCount},
+        {"page", page},
+        {"results", combined}
+    };
 }
 
 
@@ -179,13 +463,14 @@ void registerAutocompleteEndpoint(
 
 void registerSearchEndpoint(
     httplib::Server& server,
-    SearchService& engine
+    SearchService& engine,
+    const IncrementalIndex& addedPapers
 )
 {
     server.Get(
         "/search",
 
-        [&engine](
+        [&engine, &addedPapers](
             const httplib::Request& request,
             httplib::Response& response
         )
@@ -201,22 +486,19 @@ void registerSearchEndpoint(
                         == std::string::npos
                 )
                 {
-                    sendJson(
-                        response,
-                        {{"error", "Enter a search query."}},
-                        400
-                    );
+                    sendJson(response, {
+                        {"error", "Enter a search query."}
+                    }, 400);
 
                     return;
                 }
 
                 if (query.size() > 1000)
                 {
-                    sendJson(
-                        response,
-                        {{"error", "Search query is too long."}},
-                        400
-                    );
+                    sendJson(response, {
+                        {"error",
+                         "Search query is too long."}
+                    }, 400);
 
                     return;
                 }
@@ -235,7 +517,9 @@ void registerSearchEndpoint(
                     50
                 );
 
-                json result = engine.search(
+                json result = searchCollection(
+                    engine,
+                    addedPapers,
                     query,
                     page,
                     size
@@ -246,11 +530,9 @@ void registerSearchEndpoint(
 
             catch (const std::invalid_argument& error)
             {
-                sendJson(
-                    response,
-                    {{"error", error.what()}},
-                    400
-                );
+                sendJson(response, {
+                    {"error", error.what()}
+                }, 400);
             }
 
             catch (const std::exception& error)
@@ -260,11 +542,10 @@ void registerSearchEndpoint(
                     << error.what()
                     << "\n";
 
-                sendJson(
-                    response,
-                    {{"error", "Search could not be completed."}},
-                    500
-                );
+                sendJson(response, {
+                    {"error",
+                     "Search could not be completed."}
+                }, 500);
             }
         }
     );
@@ -281,8 +562,10 @@ int main(int argc, char* argv[])
     {
         std::cerr
             << "Usage:\n"
-            << "folio_server INDEX_FOLDER BARREL_FOLDER WEB_FOLDER\n"
-            << "Optional: SEMANTIC_INDEX FASTTEXT_MODEL\n";
+            << "folio_server INDEX_FOLDER "
+            << "BARREL_FOLDER WEB_FOLDER\n"
+            << "Optional: SEMANTIC_INDEX "
+            << "FASTTEXT_MODEL\n";
 
         return 1;
     }
@@ -295,7 +578,8 @@ int main(int argc, char* argv[])
 
     if (!fs::is_regular_file(webFolder / "index.html"))
     {
-        std::cerr << "Could not find Folio homepage.\n";
+        std::cerr
+            << "Could not find Folio homepage.\n";
 
         return 1;
     }
@@ -304,6 +588,8 @@ int main(int argc, char* argv[])
     {
         std::cout << "Starting Folio...\n";
 
+        // Load the original collection.
+
         SearchService engine(
             indexFolder,
             barrelFolder
@@ -311,10 +597,13 @@ int main(int argc, char* argv[])
 
         if (!engine.initialize())
         {
-            std::cerr << "Search initialization failed.\n";
+            std::cerr
+                << "Search initialization failed.\n";
 
             return 1;
         }
+
+        // Optional semantic search support.
 
         if (argc == 6)
         {
@@ -330,9 +619,22 @@ int main(int argc, char* argv[])
             }
         }
 
-        // Build the Trie once from the collection's titles.
+        // Restore dynamically added papers.
 
-        std::cout << "Building autocomplete Trie...\n";
+        std::cout
+            << "Loading incremental index...\n";
+
+        IncrementalIndex addedPapers(indexFolder);
+
+        std::cout
+            << "Additional papers loaded: "
+            << addedPapers.paperCount()
+            << "\n";
+
+        // Build autocomplete from original paper titles.
+
+        std::cout
+            << "Building autocomplete Trie...\n";
 
         Autocomplete autocomplete;
 
@@ -351,18 +653,42 @@ int main(int argc, char* argv[])
 
         httplib::Server server;
 
-        if (!server.set_mount_point("/", webFolder.string()))
+        // Serve the existing frontend.
+
+        if (!server.set_mount_point(
+            "/",
+            webFolder.string()
+        ))
         {
-            std::cerr << "Could not serve frontend.\n";
+            std::cerr
+                << "Could not serve frontend.\n";
 
             return 1;
         }
 
-        registerHealthEndpoint(server, engine);
+        // Register API routes.
 
-        registerSearchEndpoint(server, engine);
+        registerHealthEndpoint(
+            server,
+            engine,
+            addedPapers
+        );
 
-        registerAutocompleteEndpoint(server, autocomplete);
+        registerSearchEndpoint(
+            server,
+            engine,
+            addedPapers
+        );
+
+        registerAutocompleteEndpoint(
+            server,
+            autocomplete
+        );
+
+        registerDocumentEndpoint(
+            server,
+            addedPapers
+        );
 
         std::cout
             << "\nSearch mode: "
@@ -370,8 +696,19 @@ int main(int argc, char* argv[])
             << "\n";
 
         std::cout
-            << "Collection: "
+            << "Original papers: "
             << engine.paperCount()
+            << "\n";
+
+        std::cout
+            << "Added papers: "
+            << addedPapers.paperCount()
+            << "\n";
+
+        std::cout
+            << "Total collection: "
+            << engine.paperCount()
+                   + addedPapers.paperCount()
             << " papers\n";
 
         std::cout
@@ -379,12 +716,14 @@ int main(int argc, char* argv[])
             << "Health: http://127.0.0.1:8080/health\n"
             << "Search: http://127.0.0.1:8080/search?q=machine\n"
             << "Autocomplete: http://127.0.0.1:8080/autocomplete?q=mach\n"
+            << "Documents: POST /documents\n"
             << "\nPress Ctrl+C to stop.\n"
             << std::flush;
 
         if (!server.listen("127.0.0.1", 8080))
         {
-            std::cerr << "Could not start HTTP server.\n";
+            std::cerr
+                << "Could not start HTTP server.\n";
 
             return 1;
         }
