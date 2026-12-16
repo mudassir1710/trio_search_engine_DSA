@@ -13,36 +13,34 @@
 #include <vector>
 
 #include "third_party/json.hpp"
+
 #include "barrel_store.h"
 #include "ranking.h"
 #include "semantic_search.h"
+#include "strict_search.h"
 
 namespace fs = std::filesystem;
 
 using json = nlohmann::json;
 
 
-// ======================================================
-// FOLIO SEARCH SERVICE
-// ======================================================
-
 class SearchService
 {
 private:
 
+    // ==================================================
+    // COLLECTION AND INDEX INFORMATION
+    // ==================================================
+
     fs::path indexFolder;
 
     fs::path documentsPath;
-
-    // Keyword search data structures.
 
     std::unordered_map<std::string, int> lexicon;
 
     std::unordered_map<int, long long> offsets;
 
     BarrelStore barrels;
-
-    // Existing ranking information.
 
     std::vector<PaperInfo> papers;
 
@@ -54,7 +52,10 @@ private:
 
     int totalDocuments = 0;
 
-    // Semantic search information.
+
+    // ==================================================
+    // SEMANTIC SEARCH INFORMATION
+    // ==================================================
 
     bool semanticEnabled = false;
 
@@ -71,7 +72,9 @@ private:
 
     bool loadLexicon()
     {
-        std::ifstream file(indexFolder / "lexicon.txt");
+        std::ifstream file(
+            indexFolder / "lexicon.txt"
+        );
 
         if (!file)
         {
@@ -89,7 +92,9 @@ private:
             lexicon[word] = wordId;
         }
 
-        return !lexicon.empty() && file.eof() && !file.bad();
+        return !lexicon.empty() &&
+               file.eof() &&
+               !file.bad();
     }
 
 
@@ -153,7 +158,10 @@ private:
                 return false;
             }
 
-            if (!offsets.emplace(documentId, offset).second)
+            if (!offsets.emplace(
+                documentId,
+                offset
+            ).second)
             {
                 return false;
             }
@@ -164,34 +172,39 @@ private:
 
 
     // ==================================================
-    // PREPARE KEYWORD QUERY
+    // RETRIEVE POSTING LISTS
     // ==================================================
 
     std::vector<QueryConcept> prepareQuery(
-        const std::vector<std::string>& words
+        const std::vector<std::string>& words,
+        bool strict
     )
     {
         std::vector<QueryConcept> concepts;
 
-        std::unordered_set<std::string> usedForms;
-
-        for (const std::string& word : words)
+        for (const auto& word : words)
         {
-            if (usedForms.count(word))
-            {
-                continue;
-            }
-
             QueryConcept item;
 
             item.word = word;
 
-            // Include singular and plural variations.
+            std::vector<std::string> forms;
 
-            for (const auto& form : wordForms(word))
+            if (strict)
             {
-                usedForms.insert(form);
+                // Every multi-word query term must occur.
 
+                forms.push_back(word);
+            }
+            else
+            {
+                // Retain existing single-word expansion.
+
+                forms = wordForms(word);
+            }
+
+            for (const auto& form : forms)
+            {
                 auto found = lexicon.find(form);
 
                 if (found == lexicon.end())
@@ -203,15 +216,11 @@ private:
 
                 item.formIds.push_back(wordId);
 
-                // Use the existing barrel directory and cache.
-
                 auto list = barrels.getPostings(wordId);
 
                 std::vector<Posting> postings;
 
                 postings.reserve(list->size());
-
-                // Convert barrel entries to ranking entries.
 
                 for (const auto& entry : *list)
                 {
@@ -222,10 +231,16 @@ private:
                     });
                 }
 
-                mergePostings(item.postings, postings);
+                mergePostings(
+                    item.postings,
+                    postings
+                );
             }
 
-            if (!item.postings.empty())
+            // Retain missing query terms in strict mode.
+            // An empty posting list must produce zero matches.
+
+            if (strict || !item.postings.empty())
             {
                 concepts.push_back(std::move(item));
             }
@@ -236,42 +251,24 @@ private:
 
 
     // ==================================================
-    // COLLECT UNIQUE DOCUMENT IDS
+    // SEMANTIC SCORING
     // ==================================================
 
-    std::vector<int> collectCandidates(
-        const std::vector<QueryConcept>& concepts
-    ) const
-    {
-        std::unordered_set<int> uniqueIds;
-
-        for (const auto& item : concepts)
-        {
-            for (const auto& posting : item.postings)
-            {
-                uniqueIds.insert(posting.docId);
-            }
-        }
-
-        return std::vector<int>(
-            uniqueIds.begin(),
-            uniqueIds.end()
-        );
-    }
-
-
-    // ==================================================
-    // SEMANTIC SEARCH
-    // ==================================================
-
-    std::unordered_map<int, double> calculateSemanticScores(
+    std::unordered_map<int, double>
+    calculateSemanticScores(
         const std::vector<std::string>& words,
-        std::vector<int>& candidates
+        std::vector<int>& candidates,
+        bool allowFallback
     ) const
     {
         std::unordered_map<int, double> scores;
 
-        if (!semanticEnabled)
+        if (!semanticEnabled || words.empty())
+        {
+            return scores;
+        }
+
+        if (candidates.empty() && !allowFallback)
         {
             return scores;
         }
@@ -285,8 +282,6 @@ private:
 
         std::vector<float> queryVector;
 
-        // Convert the query into its FastText vector.
-
         if (!createQueryVector(
             cleanQuery,
             lexicon,
@@ -297,10 +292,9 @@ private:
             return scores;
         }
 
-        // Follow the engine's semantic fallback policy:
-        // search the entire collection when keywords find nothing.
+        // Semantic fallback is permitted for a single term.
 
-        if (candidates.empty())
+        if (candidates.empty() && allowFallback)
         {
             auto nearest = searchSemantically(
                 queryVector,
@@ -310,33 +304,37 @@ private:
 
             for (const auto& result : nearest)
             {
-                int documentId = std::stoi(result.docId);
+                int documentId =
+                    std::stoi(result.docId);
 
                 candidates.push_back(documentId);
 
-                scores[documentId] = result.similarity;
+                scores[documentId] =
+                    result.similarity;
             }
 
             return scores;
         }
 
-        // Otherwise calculate similarity for keyword matches.
+        // Score documents that passed keyword retrieval.
 
         for (int documentId : candidates)
         {
-            std::string id = std::to_string(documentId);
+            std::string id =
+                std::to_string(documentId);
 
             if (!semanticLookup.count(id))
             {
                 continue;
             }
 
-            scores[documentId] = getDocumentSemanticScore(
-                id,
-                queryVector,
-                semanticDocuments,
-                semanticLookup
-            );
+            scores[documentId] =
+                getDocumentSemanticScore(
+                    id,
+                    queryVector,
+                    semanticDocuments,
+                    semanticLookup
+                );
         }
 
         return scores;
@@ -344,7 +342,7 @@ private:
 
 
     // ==================================================
-    // EXTRACT SUBMISSION YEAR
+    // EXTRACT PUBLICATION YEAR
     // ==================================================
 
     json getYear(const json& paper) const
@@ -358,31 +356,28 @@ private:
             return nullptr;
         }
 
-        const auto& version = paper["versions"][0];
+        const auto& version =
+            paper["versions"][0];
 
         if (!version.is_object())
         {
             return nullptr;
         }
 
-        std::string date = stringOrEmpty(
-            version,
-            "created"
-        );
-
-        // Example: Mon, 2 Apr 2007 19:18:42 GMT
+        std::string date =
+            stringOrEmpty(version, "created");
 
         std::istringstream input(date);
 
         std::string weekday;
+
         std::string month;
 
         int day;
+
         int year;
 
-        if (
-            input >> weekday >> day >> month >> year
-        )
+        if (input >> weekday >> day >> month >> year)
         {
             if (year >= 1900 && year <= 2100)
             {
@@ -395,7 +390,7 @@ private:
 
 
     // ==================================================
-    // RETRIEVE COMPLETE PAPER
+    // RETRIEVE A DOCUMENT USING ITS BYTE OFFSET
     // ==================================================
 
     json readPaper(
@@ -434,7 +429,8 @@ private:
             );
         }
 
-        std::string id = stringOrEmpty(paper, "id");
+        std::string id =
+            stringOrEmpty(paper, "id");
 
         if (id.empty())
         {
@@ -443,25 +439,14 @@ private:
             );
         }
 
-        json result;
-
-        result["id"] = id;
-
-        result["title"] =
-            stringOrEmpty(paper, "title");
-
-        result["authors"] =
-            stringOrEmpty(paper, "authors");
-
-        result["abstract"] =
-            stringOrEmpty(paper, "abstract");
-
-        result["year"] = getYear(paper);
-
-        result["url"] =
-            "https://arxiv.org/abs/" + id;
-
-        return result;
+        return {
+            {"id", id},
+            {"title", stringOrEmpty(paper, "title")},
+            {"authors", stringOrEmpty(paper, "authors")},
+            {"abstract", stringOrEmpty(paper, "abstract")},
+            {"year", getYear(paper)},
+            {"url", "https://arxiv.org/abs/" + id}
+        };
     }
 
 
@@ -483,7 +468,7 @@ public:
 
 
     // ==================================================
-    // INITIALISE KEYWORD SEARCH
+    // INITIALIZE SEARCH ENGINE
     // ==================================================
 
     bool initialize()
@@ -518,7 +503,8 @@ public:
             return false;
         }
 
-        std::cout << "Preparing ranking information...\n";
+        std::cout
+            << "Preparing ranking information...\n";
 
         if (!loadPaperInformation(
             documentsPath.string(),
@@ -535,7 +521,8 @@ public:
 
         if (
             totalDocuments <= 0 ||
-            static_cast<size_t>(totalDocuments) != offsets.size()
+            static_cast<size_t>(totalDocuments)
+                != offsets.size()
         )
         {
             std::cerr << "Document count mismatch.\n";
@@ -553,7 +540,7 @@ public:
 
 
     // ==================================================
-    // OPTIONAL SEMANTIC INITIALISATION
+    // ENABLE SEMANTIC SEARCH
     // ==================================================
 
     bool enableSemanticSearch(
@@ -563,10 +550,9 @@ public:
     {
         std::cout << "Loading FastText model...\n";
 
-        // Keep the embedding cache with its collection.
-
         std::string cachePath =
-            (indexFolder / "folio_embedding_cache.bin").string();
+            (indexFolder /
+             "folio_embedding_cache.bin").string();
 
         if (!loadFastTextVectors(
             modelPath,
@@ -575,7 +561,8 @@ public:
             cachePath
         ))
         {
-            std::cerr << "FastText loading failed.\n";
+            std::cerr
+                << "FastText loading failed.\n";
 
             return false;
         }
@@ -588,7 +575,8 @@ public:
             model.dimensions
         ))
         {
-            std::cerr << "Semantic index loading failed.\n";
+            std::cerr
+                << "Semantic index loading failed.\n";
 
             return false;
         }
@@ -598,17 +586,22 @@ public:
             return false;
         }
 
-        // Map each internal document ID to its vector position.
-
-        for (size_t i = 0; i < semanticDocuments.size(); i++)
+        for (
+            size_t i = 0;
+            i < semanticDocuments.size();
+            ++i
+        )
         {
-            const auto& document = semanticDocuments[i];
+            const auto& document =
+                semanticDocuments[i];
 
-            const std::string& id = document.docId;
+            const std::string& id =
+                document.docId;
 
             size_t consumed = 0;
 
-            int documentId = std::stoi(id, &consumed);
+            int documentId =
+                std::stoi(id, &consumed);
 
             if (
                 consumed != id.size() ||
@@ -616,7 +609,8 @@ public:
                 document.documentVector.size() !=
                     static_cast<size_t>(model.dimensions) ||
                 !semanticLookup.emplace(
-                    std::to_string(documentId), i
+                    std::to_string(documentId),
+                    i
                 ).second
             )
             {
@@ -640,7 +634,7 @@ public:
 
 
     // ==================================================
-    // SERVER INFORMATION
+    // COLLECTION INFORMATION
     // ==================================================
 
     int paperCount() const
@@ -648,9 +642,12 @@ public:
         return totalDocuments;
     }
 
+
     std::string searchMode() const
     {
-        return semanticEnabled ? "hybrid" : "keyword";
+        return semanticEnabled
+            ? "hybrid"
+            : "keyword";
     }
 
 
@@ -664,28 +661,38 @@ public:
         int pageSize
     )
     {
-        auto start = std::chrono::steady_clock::now();
+        auto start =
+            std::chrono::steady_clock::now();
 
-        // 1. Tokenize and remove common filler words.
+        // Keep all distinct indexed terms.
 
-        auto words = contentWords(query);
+        auto words =
+            StrictSearch::uniqueWords(query);
 
-        // 2. Retrieve posting lists.
+        const bool strict =
+            words.size() > 1;
 
-        auto concepts = prepareQuery(words);
+        auto concepts =
+            prepareQuery(words, strict);
 
-        // 3. Collect matching document IDs.
+        // Every required posting list must contain
+        // the candidate document.
 
-        auto candidates = collectCandidates(concepts);
+        auto candidates =
+            StrictSearch::intersect(concepts);
 
-        // 4. Calculate semantic similarity when available.
+        // The original semantic query preprocessing
+        // can still remove filler words for scoring.
 
-        auto semanticScores = calculateSemanticScores(
-            words,
-            candidates
-        );
+        auto semanticWords =
+            contentWords(query);
 
-        // 5. Apply the existing ranking algorithm.
+        auto semanticScores =
+            calculateSemanticScores(
+                semanticWords,
+                candidates,
+                !strict
+            );
 
         std::vector<RankedPaper> ranked;
 
@@ -703,7 +710,7 @@ public:
             );
         }
 
-        // 6. Calculate pagination boundaries.
+        // Retrieve full records only for this page.
 
         size_t startIndex =
             static_cast<size_t>(page - 1) * pageSize;
@@ -714,8 +721,6 @@ public:
         );
 
         json results = json::array();
-
-        // Only retrieve full papers for the requested page.
 
         if (startIndex < ranked.size())
         {
@@ -731,22 +736,28 @@ public:
                 );
             }
 
-            for (size_t i = startIndex; i < endIndex; i++)
+            for (
+                size_t i = startIndex;
+                i < endIndex;
+                ++i
+            )
             {
                 results.push_back(
-                    readPaper(ranked[i].docId, documents)
+                    readPaper(
+                        ranked[i].docId,
+                        documents
+                    )
                 );
             }
         }
 
-        auto finish = std::chrono::steady_clock::now();
+        auto finish =
+            std::chrono::steady_clock::now();
 
         double milliseconds =
             std::chrono::duration<double, std::milli>(
                 finish - start
             ).count();
-
-        // 7. Return the API response.
 
         return {
             {"took_ms", milliseconds},
