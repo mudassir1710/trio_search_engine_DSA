@@ -14,11 +14,15 @@ let suggestions = [];
 
 let selectedSuggestion = -1;
 
-let suggestionTimer = null;
-
 let suggestionRequest = null;
 
 let suggestionVersion = 0;
+
+// Cache previously searched prefixes.
+
+const suggestionCache = new Map();
+
+const MAX_CACHE_ENTRIES = 200;
 
 
 // ======================================================
@@ -26,8 +30,6 @@ let suggestionVersion = 0;
 // ======================================================
 
 function closeSuggestions() {
-
-    clearTimeout(suggestionTimer);
 
     suggestionVersion++;
 
@@ -58,7 +60,28 @@ function closeSuggestions() {
 
 
 // ======================================================
-// 3. CREATE A SUGGESTION
+// 3. CACHE MANAGEMENT
+// ======================================================
+
+function cacheSuggestions(query, records) {
+
+    if (
+        !suggestionCache.has(query) &&
+        suggestionCache.size >= MAX_CACHE_ENTRIES
+    ) {
+
+        const oldestKey =
+            suggestionCache.keys().next().value;
+
+        suggestionCache.delete(oldestKey);
+    }
+
+    suggestionCache.set(query, records);
+}
+
+
+// ======================================================
+// 4. CREATE A SUGGESTION
 // ======================================================
 
 function createSuggestion(text, index, typedText) {
@@ -81,17 +104,21 @@ function createSuggestion(text, index, typedText) {
 
     icon.setAttribute("class", "suggestion-icon");
 
-    item.appendChild(icon);
+    icon.setAttribute("aria-hidden", "true");
 
     const label = document.createElement("span");
 
     label.className = "suggestion-text";
 
-    const prefix = typedText.toLowerCase().trimStart();
+    const prefix = typedText.trimStart();
 
-    // Emphasise the part that completes the user's query.
+    // Emphasize the suggested completion.
 
-    if (text.toLowerCase().startsWith(prefix)) {
+    if (
+        text.toLowerCase().startsWith(
+            prefix.toLowerCase()
+        )
+    ) {
 
         label.appendChild(
             document.createTextNode(
@@ -99,9 +126,11 @@ function createSuggestion(text, index, typedText) {
             )
         );
 
-        const completion = document.createElement("span");
+        const completion =
+            document.createElement("span");
 
-        completion.className = "suggestion-completion";
+        completion.className =
+            "suggestion-completion";
 
         completion.textContent =
             text.slice(prefix.length);
@@ -113,8 +142,6 @@ function createSuggestion(text, index, typedText) {
         label.textContent = text;
     }
 
-    item.appendChild(label);
-
     const arrow = document.createElement("span");
 
     arrow.className = "suggestion-arrow";
@@ -123,9 +150,9 @@ function createSuggestion(text, index, typedText) {
 
     arrow.setAttribute("aria-hidden", "true");
 
-    item.appendChild(arrow);
+    item.append(icon, label, arrow);
 
-    // Preserve input focus until the click is processed.
+    // Preserve input focus during mouse selection.
 
     item.addEventListener("mousedown", function (event) {
 
@@ -142,30 +169,48 @@ function createSuggestion(text, index, typedText) {
 
 
 // ======================================================
-// 4. DISPLAY SUGGESTIONS
+// 5. DISPLAY SUGGESTIONS
 // ======================================================
 
 function renderSuggestions(records, typedText) {
-
-    suggestionList.replaceChildren();
 
     suggestions = records;
 
     selectedSuggestion = -1;
 
+    searchInput.removeAttribute(
+        "aria-activedescendant"
+    );
+
     if (suggestions.length === 0) {
 
-        closeSuggestions();
+        suggestionList.hidden = true;
+
+        suggestionList.replaceChildren();
+
+        searchInput.setAttribute(
+            "aria-expanded",
+            "false"
+        );
 
         return;
     }
 
+    // Build the dropdown before updating the page.
+
+    const fragment =
+        document.createDocumentFragment();
+
     suggestions.forEach(function (text, index) {
 
-        suggestionList.appendChild(
+        fragment.appendChild(
             createSuggestion(text, index, typedText)
         );
     });
+
+    suggestionList.replaceChildren(fragment);
+
+    suggestionList.scrollTop = 0;
 
     suggestionList.hidden = false;
 
@@ -177,10 +222,44 @@ function renderSuggestions(records, typedText) {
 
 
 // ======================================================
-// 5. REQUEST SUGGESTIONS FROM THE C++ TRIE
+// 6. PERFORMANCE MEASUREMENT
 // ======================================================
 
-async function fetchSuggestions(query, version) {
+function recordSuggestionTime(
+    startTime,
+    version,
+    source
+) {
+
+    // Measure up to the browser's next rendering frame.
+
+    requestAnimationFrame(function () {
+
+        if (version !== suggestionVersion) {
+
+            return;
+        }
+
+        const elapsed =
+            performance.now() - startTime;
+
+        console.debug(
+            `[Autocomplete] ${source}: ` +
+            `${elapsed.toFixed(2)} ms`
+        );
+    });
+}
+
+
+// ======================================================
+// 7. REQUEST AUTOCOMPLETE RESULTS
+// ======================================================
+
+async function fetchSuggestions(
+    query,
+    version,
+    startTime
+) {
 
     const controller = new AbortController();
 
@@ -208,18 +287,21 @@ async function fetchSuggestions(query, version) {
 
         if (!response.ok) {
 
-            throw new Error("Autocomplete request failed.");
+            throw new Error(
+                "Autocomplete request failed."
+            );
         }
 
         const data = await response.json();
 
-        // Ignore results from an older typing request.
+        // A newer keystroke makes this response obsolete.
 
         if (
             version !== suggestionVersion ||
             searchInput.value !== query ||
             document.activeElement !== searchInput
         ) {
+
             return;
         }
 
@@ -241,14 +323,40 @@ async function fetchSuggestions(query, version) {
             })
             .slice(0, 5);
 
-        renderSuggestions(validSuggestions, query);
+        const cacheKey = query.toLowerCase();
+
+        cacheSuggestions(
+            cacheKey,
+            validSuggestions
+        );
+
+        renderSuggestions(
+            validSuggestions,
+            query
+        );
+
+        recordSuggestionTime(
+            startTime,
+            version,
+            "Server"
+        );
 
     } catch (error) {
 
-        if (version === suggestionVersion) {
+        if (version !== suggestionVersion) {
 
-            closeSuggestions();
+            return;
         }
+
+        if (error.name !== "AbortError") {
+
+            console.warn(
+                "Autocomplete unavailable:",
+                error.message
+            );
+        }
+
+        closeSuggestions();
 
     } finally {
 
@@ -263,41 +371,94 @@ async function fetchSuggestions(query, version) {
 
 
 // ======================================================
-// 6. DEBOUNCE TYPING
+// 8. HANDLE TYPING
 // ======================================================
 
 function scheduleSuggestions() {
 
+    const startTime = performance.now();
+
     const query = searchInput.value;
 
-    closeSuggestions();
+    // Invalidate the previous request immediately.
 
-    if (query.trim().length < 2) {
+    suggestionVersion++;
+
+    const version = suggestionVersion;
+
+    if (suggestionRequest) {
+
+        suggestionRequest.abort();
+
+        suggestionRequest = null;
+    }
+
+    if (!query.trim()) {
+
+        closeSuggestions();
 
         return;
     }
 
-    const version = suggestionVersion;
+    selectedSuggestion = -1;
 
-    // Wait until typing pauses for 150 milliseconds.
+    searchInput.removeAttribute(
+        "aria-activedescendant"
+    );
 
-    suggestionTimer = setTimeout(function () {
+    const cacheKey = query.toLowerCase();
 
-        fetchSuggestions(query, version);
+    // Repeated prefixes can be displayed immediately.
 
-    }, 150);
+    if (suggestionCache.has(cacheKey)) {
+
+        const cached =
+            suggestionCache.get(cacheKey);
+
+        renderSuggestions(cached, query);
+
+        recordSuggestionTime(
+            startTime,
+            version,
+            "Cache"
+        );
+
+        return;
+    }
+
+    // Clear outdated choices before receiving new ones.
+
+    suggestions = [];
+
+    suggestionList.hidden = true;
+
+    suggestionList.replaceChildren();
+
+    searchInput.setAttribute(
+        "aria-expanded",
+        "false"
+    );
+
+    // Query the Trie immediately without a fixed delay.
+
+    fetchSuggestions(
+        query,
+        version,
+        startTime
+    );
 }
 
 
 // ======================================================
-// 7. KEYBOARD SELECTION
+// 9. KEYBOARD NAVIGATION
 // ======================================================
 
 function highlightSuggestion(index) {
 
-    const items = suggestionList.querySelectorAll(
-        ".suggestion-item"
-    );
+    const items =
+        suggestionList.querySelectorAll(
+            ".suggestion-item"
+        );
 
     selectedSuggestion = index;
 
@@ -305,7 +466,10 @@ function highlightSuggestion(index) {
 
         const active = position === index;
 
-        item.classList.toggle("selected", active);
+        item.classList.toggle(
+            "active",
+            active
+        );
 
         item.setAttribute(
             "aria-selected",
@@ -334,7 +498,7 @@ function highlightSuggestion(index) {
 
 
 // ======================================================
-// 8. ACCEPT A SUGGESTION
+// 10. ACCEPT A SUGGESTION
 // ======================================================
 
 function selectSuggestion(index) {
@@ -350,14 +514,12 @@ function selectSuggestion(index) {
 
     searchInput.value = query;
 
-    // Use the existing search and browser history logic.
-
     navigateTo(query, 1);
 }
 
 
 // ======================================================
-// 9. INPUT EVENTS
+// 11. INPUT EVENTS
 // ======================================================
 
 searchInput.addEventListener("input", function (event) {
@@ -376,12 +538,13 @@ searchInput.addEventListener("input", function (event) {
 searchInput.addEventListener("keydown", function (event) {
 
     if (event.isComposing) {
+
         return;
     }
 
     if (event.key === "Escape") {
 
-        if (!suggestionList.hidden || suggestionTimer) {
+        if (!suggestionList.hidden || suggestionRequest) {
 
             event.preventDefault();
         }
@@ -408,7 +571,8 @@ searchInput.addEventListener("keydown", function (event) {
         event.preventDefault();
 
         const next =
-            (selectedSuggestion + 1) % suggestions.length;
+            (selectedSuggestion + 1) %
+            suggestions.length;
 
         highlightSuggestion(next);
     }
@@ -438,7 +602,7 @@ searchInput.addEventListener("keydown", function (event) {
 
 
 // ======================================================
-// 10. DISMISS THE DROPDOWN
+// 12. DISMISS THE DROPDOWN
 // ======================================================
 
 searchForm.addEventListener(
