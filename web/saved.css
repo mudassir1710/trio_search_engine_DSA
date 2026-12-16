@@ -1,0 +1,326 @@
+/* ======================================================
+   BOOKMARK BUTTONS
+   ====================================================== */
+
+.paper {
+    position: relative;
+}
+
+.paper .paper-title {
+    padding-right: 48px;
+}
+
+.bookmark-button {
+    position: absolute;
+
+    top: 22px;
+    right: 0;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 38px;
+    height: 38px;
+
+    padding: 0;
+
+    border: 1px solid transparent;
+    border-radius: 50%;
+
+    color: var(--muted);
+
+    transition:
+        color 0.2s ease,
+        background-color 0.2s ease,
+        transform 0.2s ease;
+}
+
+.bookmark-button:hover {
+    background-color: var(--accent-light);
+    color: var(--accent);
+
+    transform: translateY(-2px);
+}
+
+.bookmark-button:active {
+    transform: scale(0.90);
+}
+
+.bookmark-button svg {
+    width: 19px;
+    height: 21px;
+
+    fill: transparent;
+    stroke: currentColor;
+
+    transition:
+        fill 0.2s ease,
+        stroke 0.2s ease;
+}
+
+.bookmark-button.is-saved {
+    color: var(--accent);
+}
+
+.bookmark-button.is-saved svg {
+    fill: currentColor;
+}
+
+
+/* ======================================================
+   HEADER SAVED BUTTON
+   ====================================================== */
+
+.saved-button {
+    border-radius: 20px;
+
+    transition:
+        color 0.2s ease,
+        background-color 0.2s ease;
+}
+
+.saved-button:hover {
+    color: var(--accent);
+}
+
+.saved-button.has-saved svg {
+    color: var(--accent);
+    fill: var(--accent);
+}
+
+.saved-button.has-saved #saved-count {
+    color: var(--accent);
+}
+
+
+/* ======================================================
+   SAVED PAPERS PANEL
+   ====================================================== */
+
+#saved-dialog {
+    width: min(680px, 92vw);
+    max-height: 82vh;
+
+    margin: auto;
+    padding: 0;
+
+    border: 1px solid var(--border);
+    border-radius: 24px;
+
+    background: var(--background);
+    color: var(--text);
+
+    box-shadow: 0 20px 80px rgba(32, 35, 62, 0.15);
+
+    overflow: auto;
+}
+
+#saved-dialog[open] {
+    animation: saved-panel-enter 0.3s ease;
+}
+
+#saved-dialog::backdrop {
+    background-color: rgba(32, 35, 62, 0.22);
+
+    backdrop-filter: blur(4px);
+}
+
+@keyframes saved-panel-enter {
+
+    from {
+        opacity: 0;
+        transform: translateY(15px) scale(0.98);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+
+/* ======================================================
+   PANEL HEADER
+   ====================================================== */
+
+.saved-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    padding: 24px 30px;
+
+    background: var(--background);
+
+    border-bottom: 1px solid var(--border);
+}
+
+.saved-header h2 {
+    margin: 0;
+
+    font-family: var(--serif);
+    font-style: italic;
+    font-weight: 400;
+    font-size: 40px;
+
+    line-height: 1.1;
+}
+
+.close-saved {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    width: 36px;
+    height: 36px;
+
+    border-radius: 50%;
+
+    color: var(--muted);
+
+    transition:
+        background-color 0.2s ease,
+        color 0.2s ease;
+}
+
+.close-saved:hover {
+    background-color: var(--accent-light);
+    color: var(--accent);
+}
+
+
+/* ======================================================
+   SAVED PAPER LIST
+   ====================================================== */
+
+#saved-list {
+    padding: 0 30px 25px;
+}
+
+#saved-list .paper:first-child {
+    border-top: none;
+}
+
+#saved-list .paper:last-child {
+    border-bottom: none;
+}
+
+#saved-list .paper-title {
+    font-size: 20px;
+}
+
+.saved-empty {
+    padding: 50px 15px;
+
+    text-align: center;
+
+    color: var(--muted);
+}
+
+.saved-empty h3 {
+    margin: 0 0 12px;
+
+    font-family: var(--serif);
+    font-style: italic;
+    font-weight: 400;
+    font-size: 32px;
+
+    color: var(--text);
+}
+
+.saved-empty p {
+    margin: 0;
+
+    font-size: 14px;
+    line-height: 1.7;
+}
+
+
+/* ======================================================
+   SAVE NOTIFICATION
+   ====================================================== */
+
+.save-notification {
+    position: fixed;
+
+    bottom: 32px;
+    left: 50%;
+
+    transform: translate(-50%, 12px);
+
+    padding: 13px 23px;
+
+    background: var(--text);
+    color: white;
+
+    border-radius: 30px;
+
+    font-size: 14px;
+
+    opacity: 0;
+
+    pointer-events: none;
+
+    transition:
+        opacity 0.25s ease,
+        transform 0.25s ease;
+
+    z-index: 10;
+}
+
+.save-notification.visible {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+#saved-feedback {
+    color: #983b4d;
+    font-size: 13px;
+    padding: 0 30px;
+}
+
+#saved-feedback:empty {
+    display: none;
+}
+
+
+/* ======================================================
+   MOBILE
+   ====================================================== */
+
+@media (max-width: 600px) {
+
+    .saved-header {
+        padding: 20px;
+    }
+
+    .saved-header h2 {
+        font-size: 34px;
+    }
+
+    #saved-list {
+        padding: 0 20px 20px;
+    }
+
+    #saved-list .paper-title {
+        font-size: 18px;
+    }
+
+    .bookmark-button {
+        top: 16px;
+        width: 34px;
+        height: 34px;
+    }
+
+    .save-notification {
+        bottom: 20px;
+        text-align: center;
+        width: max-content;
+        max-width: 90%;
+    }
+}

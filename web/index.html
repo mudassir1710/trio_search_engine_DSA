@@ -16,9 +16,11 @@
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="animations.css">
     <link rel="stylesheet" href="results.css">
+    <link rel="stylesheet" href="saved.css">
 
     <script src="animations.js" defer></script>
     <script src="app.js" defer></script>
+    <script src="saved.js" defer></script>
 
 </head>
 
@@ -45,8 +47,7 @@
 
         <button class="saved-button"
                 id="saved-button"
-                type="button"
-                disabled>
+                type="button">
 
             <svg width="16"
                  height="20"
@@ -219,6 +220,56 @@
         </section>
 
     </main>
+
+    <!-- Saved papers panel -->
+
+    <dialog id="saved-dialog"
+            aria-labelledby="saved-heading">
+
+        <header class="saved-header">
+
+            <h2 id="saved-heading">
+                Saved papers
+            </h2>
+
+            <button id="close-saved"
+                    class="close-saved"
+                    type="button"
+                    aria-label="Close saved papers">
+
+                <svg width="20"
+                     height="20"
+                     viewBox="0 0 24 24"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="1.6"
+                     stroke-linecap="round"
+                     aria-hidden="true">
+
+                    <path d="M6 6L18 18"/>
+                    <path d="M18 6L6 18"/>
+
+                </svg>
+
+            </button>
+
+        </header>
+
+        <p id="saved-feedback"
+           role="status">
+        </p>
+
+        <div id="saved-list"></div>
+
+    </dialog>
+
+    <!-- Temporary save notification -->
+
+    <div id="save-notification"
+         class="save-notification"
+         role="status"
+         aria-live="polite">
+    </div>
 
     <footer class="site-footer">
 
