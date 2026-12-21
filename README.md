@@ -2,18 +2,17 @@
 
 A search engine built over 97,000 arXiv papers, for the CS-250 Data Structures and Algorithms semester project (NUST SEECS). Everything is stored in plain files (no database).
 
+**Live demo:** https://triosearchenginedsa-web.vercel.app (runs on the 1,000-paper sample, keyword mode)
+
 **Team:** Mudassir Sheikh (`@mudassir1710`), Fatima Faizan (`@fatimafaizanfarooqi`), Noman Majeed (`@mmajeedbese25seecs`)
 
-## Project status
+## Features
 
-| Component | Status |
-|---|---|
-| Tokenizer, lexicon, forward index, inverted index | Done (`build_indexes`) |
-| Barrels (size-balanced split, directory, seek-based loading, cache) | Done (`build_barrels`, `barrel_store.h`, with test and verifier) |
-| Multi-word search (all words must match) and ranking (BM25 + metadata) | Done as a console program (`search_engine`) |
-| Search connected to the new barrels, top-k results, pagination | In progress |
-| Autocomplete, semantic search, adding new documents | Planned |
-| Web server, web interface, deployment, benchmarks | Planned |
+- Multi-word search (all words must match), ranked with BM25 and paper metadata, with pagination.
+- Barrelled inverted index with seek-based loading and a cache.
+- Autocomplete using a Trie.
+- Adding new papers from the web page (admin password required).
+- Optional semantic (hybrid) search, which needs a semantic index and a FastText model. It is off in the live demo.
 
 ## Dataset
 
@@ -51,9 +50,13 @@ src/
 tools/
   make_subset.py       builds the 97,000-paper subset from the full arXiv file
   check_offsets.py     checks that document_offsets.tsv points at the right documents
+  server/              web server, search, added papers, admin check
+  prepare_collection.py  builds and verifies a complete search collection
 sample/                sample_1000.json (1,000 test papers)
 sample_output/         ready-made index files built from the sample (see "Output files")
-web/                   web interface (in progress)
+web/                   web interface
+Dockerfile             backend image used by Railway
+railway.json           Railway build and health check settings
 ```
 
 ## Build and run
@@ -105,30 +108,57 @@ Timing benchmark (2,000 random words, plus the 10 longest posting lists):
 
 ```
 g++ -std=c++17 -O2 src\search_engine.cpp -o search_engine.exe
-.\search_engine.exe LEXICON OFFSETS DOCUMENTS BARREL_FOLDER
+.\search_engine.exe LEXICON OFFSETS DOCUMENTS BARREL_FOLDER SEMANTIC_INDEX FASTTEXT_MODEL
 ```
 
-The program asks for a query and an optional arXiv category (for example `cs.AI`), then prints the ranked papers. `OFFSETS` is `document_offsets.tsv` and `DOCUMENTS` is `documents.jsonl`; ready-made copies for the sample are in `sample_output/`.
+The console program needs a semantic index and a FastText model, which are not in this repository. Use the browser version for keyword search.
 
 ### 4. Search in the browser
 
-From the repository root, build barrels for the checked-in 1,000-paper sample
-and start the local server:
+From the repository root:
 
 ```powershell
 g++ -std=c++17 -O2 src/build_barrels.cpp -o build_barrels.exe
-g++ -std=c++17 -O2 -pthread src/web_server.cpp -o web_server.exe -lws2_32
+g++ -std=c++17 -O2 -pthread -Isrc -Itools/server tools/server/server.cpp -o folio_server.exe -lws2_32
 .\build_barrels.exe sample_output/inverted_index.tsv output_barrels_sample 200
-.\web_server.exe sample_output output_barrels_sample
+.\folio_server.exe sample_output output_barrels_sample web
 ```
 
-On Linux or macOS, omit `-lws2_32` and `.exe`, and run executables with
-`./`. Open <http://127.0.0.1:8080/>. The browser uses the same BM25 and
-metadata ranking functions as console search and displays up to 20 papers.
+On Linux or macOS, omit `-lws2_32` and `.exe`, and run executables with `./`. Open <http://127.0.0.1:8080/>.
 
-The server accepts another index folder and its matching barrel folder as
-arguments. Keep the lexicon, document store, offsets, and barrels from the
-same dataset together.
+To enable adding papers, set a password of at least 12 characters before starting the server: `$env:FOLIO_ADMIN_PASSWORD="your-long-password"`.
+
+### Full 97,000-paper collection
+
+Compile `build_indexes`, `build_barrels` and `verify_barrels` in the repository root, then run:
+
+```
+python tools\prepare_collection.py data\arxiv_subset_97k.json output_full_web
+.\folio_server.exe output_full_web output_full_web\barrels web
+```
+
+The output folder must not exist yet.
+
+## Deployment
+
+The C++ server runs on Railway and the `web/` folder is hosted on Vercel.
+
+**Backend (Railway)**
+
+1. Create a service from this repository. Railway uses `Dockerfile` and `railway.json`.
+2. Add the variable `FOLIO_ADMIN_PASSWORD` (12+ characters). Never commit it.
+3. Under Settings, Networking, generate a domain on port 8080.
+4. Check that `/health` returns `"ok":true`.
+
+**Frontend (Vercel)**
+
+1. Put your Railway domain in all five rewrites in `web/vercel.json`.
+2. Import the repository, set Root Directory to `web` and the preset to Other, then deploy.
+
+**Optional**
+
+- To keep added papers after redeploys, attach a Railway volume at `/app/index/added_papers`.
+- To deploy a larger collection, set `DATA_URL` to a `.tar.gz` containing `lexicon.txt`, `documents.jsonl`, `document_offsets.tsv` and `inverted_index.tsv` at its top level, and set `BARREL_KB` to `8192`. This has not been tested, and needs enough memory on your Railway plan.
 
 ## Output files
 
@@ -142,7 +172,7 @@ same dataset together.
 | `documents.jsonl` | The document store: every original paper (one JSON object per line) plus its `doc_id`. |
 | `document_offsets.tsv` | `doc_id<TAB>byte offset` of the paper's line in `documents.jsonl`, so one paper can be read without scanning the file. |
 
-`documents.jsonl` and `document_offsets.tsv` are currently provided as ready-made files in `sample_output/`; `build_indexes` does not write them yet (see "Known limitations").
+`build_indexes` does not write `documents.jsonl` and `document_offsets.tsv`; `tools/prepare_collection.py` creates them.
 
 ## How it works
 
@@ -162,10 +192,8 @@ same dataset together.
 
 ## Known limitations
 
-- The console search reads barrels by the formula `word_id / 1000`, while `build_barrels` creates size-balanced barrels with a directory. Connecting `search_engine` to `BarrelStore` is the next task.
-- `build_indexes` does not yet write `documents.jsonl` and `document_offsets.tsv`.
-- The search program prints every matching paper (no top-10 limit or pagination), runs in the console only, and reads `documents.jsonl` once at start to load paper information.
-- Not started yet: autocomplete, semantic search, adding new documents, the web server and interface, deployment, and the performance benchmark of the whole engine.
+- `build_indexes` alone does not write `documents.jsonl` and `document_offsets.tsv`.
+- Without a volume, papers added on the hosted site are lost on redeploy.
 
 ## Team workflow
 

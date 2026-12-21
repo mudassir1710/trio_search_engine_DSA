@@ -1,0 +1,9 @@
+{
+  "rewrites": [
+    { "source": "/health",       "destination": "https://triosearchenginedsa-production.up.railway.app/health" },
+    { "source": "/search",       "destination": "https://triosearchenginedsa-production.up.railway.app/search" },
+    { "source": "/autocomplete", "destination": "https://triosearchenginedsa-production.up.railway.app/autocomplete" },
+    { "source": "/documents",    "destination": "https://triosearchenginedsa-production.up.railway.app/documents" },
+    { "source": "/admin/verify", "destination": "https://triosearchenginedsa-production.up.railway.app/admin/verify" }
+  ]
+}
