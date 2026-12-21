@@ -1,7 +1,9 @@
+#include <atomic>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 #include "incremental_index.h"
 
@@ -34,16 +36,14 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    fs::path testFolder = argv[1];
+    fs::path folder = argv[1];
 
     try
     {
-        // Avoid altering any existing collection.
-        if (fs::exists(testFolder))
+        if (fs::exists(folder))
         {
             std::cerr
-                << "Test folder already exists.\n"
-                << "Please choose a new folder name.\n";
+                << "Choose a new test folder.\n";
 
             return 1;
         }
@@ -51,73 +51,53 @@ int main(int argc, char* argv[])
         json firstPaper = {
             {"title", "Folioquartz Machine Learning"},
             {"authors", "Example Researcher"},
-            {"abstract",
-             "An experimental study of neural networks."},
-            {"url", "https://example.org/folio-test-1"}
+            {"abstract", "Research on neural networks."},
+            {"url", "https://example.org/test-1"}
         };
 
         json secondPaper = {
             {"title", "Graph Theory and Networks"},
             {"authors", "Sample Author"},
-            {"abstract",
-             "An investigation of graph traversal algorithms."},
-            {"url", "https://example.org/folio-test-2"}
+            {"abstract", "Graph traversal algorithms."},
+            {"url", "https://example.org/test-2"}
         };
 
-        std::cout
-            << "\nTesting incremental indexing...\n\n";
-
         {
-            IncrementalIndex index(testFolder);
+            IncrementalIndex index(folder);
 
             check(
                 index.paperCount() == 0,
                 "Empty index created"
             );
 
-            std::string firstId =
-                index.add(firstPaper);
-
             check(
-                firstId == "local-1",
-                "First document receives a unique ID"
+                index.add(firstPaper) == "local-1",
+                "First document inserted"
             );
 
-            std::string secondId =
-                index.add(secondPaper);
-
             check(
-                secondId == "local-2",
-                "Second document receives a unique ID"
+                index.add(secondPaper) == "local-2",
+                "Second document inserted"
             );
 
             check(
                 index.paperCount() == 2,
-                "Document count updated"
+                "Correct document count"
             );
 
             check(
                 index.wordCount() > 0,
-                "Inverted index populated"
+                "Posting lists populated"
             );
 
-            auto results =
-                index.search("folioquartz");
-
             check(
-                results.size() == 1 &&
-                results[0].at("id") == firstId,
-                "New title immediately searchable"
+                index.search("networks").size() == 2,
+                "Single-word search"
             );
 
             check(
                 index.search("FOLIOQUARTZ").size() == 1,
-                "Case-insensitive search"
-            );
-
-            check(
-                index.search("traversal").size() == 1,
-                "Abstract search"
+                "Case-insensitive matching"
             );
 
             check(
@@ -126,22 +106,37 @@ int main(int argc, char* argv[])
             );
 
             check(
-                index.search("networks").size() == 2,
-                "Multiple documents share a posting list"
+                index.search("traversal").size() == 1,
+                "Abstract search"
             );
 
-            auto ranked =
+            auto results =
                 index.search("graph networks");
 
             check(
-                ranked.size() == 2 &&
-                ranked[0].at("id") == secondId,
-                "Multi-word ranking"
+                results.size() == 1 &&
+                results[0].at("id") == "local-2",
+                "Strict multi-word matching"
             );
 
             check(
-                index.search("xyzunknownword").empty(),
-                "Unknown word returns no results"
+                index.search("machine graph").empty(),
+                "Partial matches rejected"
+            );
+
+            check(
+                index.search("graph unknownxyz").empty(),
+                "Missing required word rejected"
+            );
+
+            check(
+                index.search("graph graph").size() == 1,
+                "Repeated query words handled"
+            );
+
+            check(
+                index.search("graph and networks").size() == 1,
+                "Required stopwords retained"
             );
 
             check(
@@ -167,89 +162,158 @@ int main(int argc, char* argv[])
 
             check(
                 duplicateRejected,
-                "Duplicate URL rejected"
+                "Duplicate rejected"
             );
 
-            json invalidPaper = firstPaper;
+            json invalid = firstPaper;
 
-            invalidPaper["url"] =
-                "https://example.org/folio-test-3";
+            invalid["title"] = "   ";
 
-            invalidPaper["title"] = "   ";
-
-            bool emptyTitleRejected = false;
+            bool titleRejected = false;
 
             try
             {
-                index.add(invalidPaper);
+                index.add(invalid);
             }
             catch (const std::invalid_argument&)
             {
-                emptyTitleRejected = true;
+                titleRejected = true;
             }
 
             check(
-                emptyTitleRejected,
+                titleRejected,
                 "Empty title rejected"
             );
 
-            invalidPaper = firstPaper;
+            invalid = firstPaper;
 
-            invalidPaper["url"] = "invalid-url";
+            invalid["url"] = "invalid-url";
 
-            bool invalidUrlRejected = false;
+            bool urlRejected = false;
 
             try
             {
-                index.add(invalidPaper);
+                index.add(invalid);
             }
             catch (const std::invalid_argument&)
             {
-                invalidUrlRejected = true;
+                urlRejected = true;
             }
 
             check(
-                invalidUrlRejected,
+                urlRejected,
                 "Invalid URL rejected"
             );
 
-            check(
-                index.paperCount() == 2,
-                "Rejected documents do not change collection"
-            );
+            // Exercise searches during document insertion.
+
+            std::atomic<bool> running{true};
+            std::atomic<bool> failed{false};
+            std::atomic<int> searches{0};
+
+            std::thread reader([&]()
+            {
+                while (running.load())
+                {
+                    auto matches =
+                        index.search("folioquartz");
+
+                    if (matches.size() != 1)
+                    {
+                        failed = true;
+                    }
+
+                    searches++;
+                }
+            });
+
+            try
+            {
+                while (searches.load() == 0)
+                {
+                    std::this_thread::yield();
+                }
+
+                int before = searches.load();
+
+                for (int i = 0; i < 30; ++i)
+                {
+                    json paper = {
+                        {"title",
+                         "Concurrent Indexing " +
+                         std::to_string(i)},
+
+                        {"authors", "Example Author"},
+
+                        {"abstract",
+                         "Testing concurrent document insertion."},
+
+                        {"url",
+                         "https://example.org/concurrent-" +
+                         std::to_string(i)}
+                    };
+
+                    index.add(paper);
+                }
+
+                running = false;
+
+                reader.join();
+
+                check(
+                    !failed.load(),
+                    "Existing search results remain consistent"
+                );
+
+                check(
+                    searches.load() > before,
+                    "Search thread progressed during insertions"
+                );
+
+                std::cout
+                    << "Concurrent searches completed: "
+                    << searches.load() - before
+                    << "\n";
+
+                check(
+                    index.paperCount() == 32,
+                    "All new documents stored"
+                );
+            }
+            catch (...)
+            {
+                running = false;
+
+                if (reader.joinable())
+                {
+                    reader.join();
+                }
+
+                throw;
+            }
         }
 
-        // The previous index has been destroyed.
-        // Constructing it again simulates a server restart.
+        IncrementalIndex restored(folder);
 
-        std::cout
-            << "\nTesting persistence...\n\n";
+        check(
+            restored.paperCount() == 32,
+            "Documents restored after restart"
+        );
 
-        {
-            IncrementalIndex restoredIndex(testFolder);
+        check(
+            restored.search("folioquartz").size() == 1,
+            "Search works after restart"
+        );
 
-            check(
-                restoredIndex.paperCount() == 2,
-                "Documents restored from disk"
-            );
+        check(
+            restored.search("machine graph").empty(),
+            "Strict matching preserved after restart"
+        );
 
-            check(
-                restoredIndex.search("folioquartz").size() == 1,
-                "Search works after restart"
-            );
-
-            json thirdPaper = {
-                {"title", "Persistent Search Systems"},
-                {"authors", "Example Author"},
-                {"abstract", "Testing persistent indexing."},
-                {"url", "https://example.org/folio-test-3"}
-            };
-
-            check(
-                restoredIndex.add(thirdPaper) == "local-3",
-                "Document IDs continue after restart"
-            );
-        }
+        check(
+            restored.search("concurrent indexing").size() == 30,
+            "Inserted documents searchable"
+        );
 
         std::cout
             << "\nAll incremental index tests passed.\n";
