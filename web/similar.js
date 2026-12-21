@@ -153,7 +153,7 @@ function createSimilarPapers(documentId) {
                 metadata.className = "similar-metadata";
 
                 const authors = String(
-                    paper.authors || "Unknown authors"
+                    formatAuthors(paper.authors) || "Unknown authors"
                 ).replace(/\s+/g, " ").trim();
 
                 metadata.textContent = paper.year

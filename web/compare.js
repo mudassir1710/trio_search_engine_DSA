@@ -167,7 +167,7 @@
         const authors = document.createElement("p");
 
         authors.textContent = [
-            paper.authors,
+            formatAuthors(paper.authors),
             paper.year
         ].filter(Boolean).join(" · ");
 
@@ -274,6 +274,20 @@
     }
 
 
+
+    function shortTitle(title) {
+
+        const text = String(title || "")
+            .replace(/\s+/g, " ")
+            .trim();
+
+        if (text.length <= 38) {
+            return text;
+        }
+
+        return text.slice(0, 35).trimEnd() + "…";
+    }
+
     function displayComparison(data) {
 
         const comparison = data.comparison;
@@ -300,8 +314,8 @@
 
         for (const label of [
             "Research aspect",
-            "Paper A",
-            "Paper B"
+            "Paper A · " + shortTitle(selectedPapers()[0].title),
+            "Paper B · " + shortTitle(selectedPapers()[1].title)
         ]) {
 
             const cell = document.createElement("th");

@@ -338,7 +338,7 @@ function createPaper(paper, query, index) {
     authors.className = "paper-authors";
 
     authors.textContent =
-        paper.authors || "Unknown authors";
+        formatAuthors(paper.authors) || "Unknown authors";
 
     article.appendChild(authors);
 
