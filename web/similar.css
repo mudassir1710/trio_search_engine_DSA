@@ -1,0 +1,240 @@
+/* ======================================================
+   FOLIO — SIMILAR PAPERS
+   ====================================================== */
+
+.similar-papers {
+    margin-top: 13px;
+    color: #292942;
+}
+
+.similar-papers > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+
+    width: fit-content;
+
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 400;
+
+    color: #394fbe;
+
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+
+    transition: color 160ms ease;
+}
+
+.similar-papers > summary::-webkit-details-marker {
+    display: none;
+}
+
+.similar-papers > summary:hover {
+    color: #223797;
+}
+
+.similar-papers > summary:focus-visible {
+    outline: 2px solid #394fbe;
+    outline-offset: 5px;
+    border-radius: 3px;
+}
+
+.similar-papers > summary::after {
+    content: "";
+
+    width: 7px;
+    height: 7px;
+
+    margin-left: 2px;
+    margin-bottom: 4px;
+
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+
+    transform: rotate(45deg);
+    transition: transform 180ms ease;
+}
+
+.similar-papers[open] > summary::after {
+    transform: rotate(225deg);
+    margin-bottom: -3px;
+}
+
+.similar-icon {
+    font-size: 19px;
+    line-height: 1;
+}
+
+.similar-content {
+    margin-top: 17px;
+
+    padding: 20px 23px;
+
+    background: rgba(61, 79, 185, 0.035);
+    border: 1px solid rgba(61, 79, 185, 0.12);
+    border-radius: 18px;
+
+    animation: similar-appear 220ms ease;
+}
+
+.similar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    gap: 12px;
+
+    padding-bottom: 13px;
+
+    color: #717183;
+    font-size: 13px;
+}
+
+.similar-list {
+    margin: 0;
+    padding: 0;
+
+    list-style: none;
+}
+
+.similar-item {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+
+    gap: 22px;
+
+    padding: 17px 0;
+
+    border-top: 1px solid rgba(45, 46, 78, 0.1);
+}
+
+.similar-information {
+    flex: 1;
+    min-width: 0;
+}
+
+.similar-title {
+    display: inline;
+
+    color: #2c419d;
+
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 19px;
+    font-weight: 400;
+    line-height: 1.42;
+
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.similar-title:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+}
+
+.similar-title:focus-visible {
+    outline: 2px solid #394fbe;
+    outline-offset: 3px;
+}
+
+.similar-arrow {
+    font-family: Arial, sans-serif;
+    font-size: 13px;
+}
+
+.similar-metadata {
+    margin: 6px 0 0;
+
+    color: #686878;
+
+    font-size: 13px;
+    line-height: 1.6;
+
+    overflow-wrap: anywhere;
+}
+
+.similar-score {
+    flex-shrink: 0;
+
+    margin-top: 3px;
+    padding: 5px 10px;
+
+    color: #384db4;
+    background: rgba(58, 77, 184, 0.075);
+
+    border-radius: 20px;
+
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.similar-footer {
+    margin: 5px 0 0;
+    padding-top: 13px;
+
+    border-top: 1px solid rgba(45, 46, 78, 0.1);
+
+    color: #747483;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.similar-status {
+    margin: 0;
+
+    color: #66667a;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+@keyframes similar-appear {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (max-width: 600px) {
+
+    .similar-content {
+        padding: 15px;
+        border-radius: 14px;
+    }
+
+    .similar-item {
+        gap: 12px;
+    }
+
+    .similar-title {
+        font-size: 17px;
+    }
+
+    .similar-score {
+        padding: 4px 7px;
+        font-size: 12px;
+    }
+
+    .similar-metadata {
+        font-size: 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .similar-content {
+        animation: none;
+    }
+
+    .similar-papers > summary::after {
+        transition: none;
+    }
+}

@@ -477,6 +477,76 @@ json searchCollection(
 // SEARCH ENDPOINT
 // ======================================================
 
+
+// ======================================================
+// SIMILAR PAPERS ENDPOINT
+// ======================================================
+
+void registerSimilarEndpoint(
+    httplib::Server& server,
+    const SearchService& engine
+)
+{
+    server.Get(
+        "/similar",
+        [&engine](
+            const httplib::Request& request,
+            httplib::Response& response
+        )
+        {
+            const std::string id =
+                request.get_param_value("id");
+
+            if (
+                id.empty() ||
+                id.size() > 10 ||
+                id.find_first_not_of("0123456789")
+                    != std::string::npos
+            )
+            {
+                sendJson(response, {
+                    {"error", "Invalid document ID."}
+                }, 400);
+
+                return;
+            }
+
+            int documentId;
+
+            try
+            {
+                documentId = std::stoi(id);
+            }
+            catch (const std::exception&)
+            {
+                sendJson(response, {
+                    {"error", "Invalid document ID."}
+                }, 400);
+
+                return;
+            }
+
+            try
+            {
+                json result =
+                    engine.similarPapers(documentId);
+
+                sendJson(response, result);
+            }
+            catch (const std::exception& error)
+            {
+                std::cerr
+                    << "Recommendation error: "
+                    << error.what() << "\n";
+
+                sendJson(response, {
+                    {"error", "Could not retrieve similar papers."}
+                }, 500);
+            }
+        }
+    );
+}
+
 void registerSearchEndpoint(
     httplib::Server& server,
     SearchService& engine,
@@ -672,6 +742,8 @@ int main(int argc, char* argv[])
             engine,
             addedPapers
         );
+
+        registerSimilarEndpoint(server, engine);
 
         registerSearchEndpoint(
             server,

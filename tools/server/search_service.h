@@ -18,6 +18,7 @@
 #include "ranking.h"
 #include "semantic_search.h"
 #include "strict_search.h"
+#include "similar_papers.h"
 
 namespace fs = std::filesystem;
 
@@ -441,6 +442,7 @@ private:
 
         return {
             {"id", id},
+            {"document_id", documentId},
             {"title", stringOrEmpty(paper, "title")},
             {"authors", stringOrEmpty(paper, "authors")},
             {"abstract", stringOrEmpty(paper, "abstract")},
@@ -451,6 +453,86 @@ private:
 
 
 public:
+
+    // Return related papers using existing semantic vectors.
+    json similarPapers(int documentId) const
+    {
+        if (!semanticEnabled)
+        {
+            return {
+                {"available", false},
+                {"results", json::array()}
+            };
+        }
+
+        const std::string sourceId =
+            std::to_string(documentId);
+
+        if (semanticLookup.find(sourceId) ==
+            semanticLookup.end())
+        {
+            return {
+                {"available", false},
+                {"results", json::array()}
+            };
+        }
+
+        auto start = std::chrono::steady_clock::now();
+
+        auto recommendations = findSimilarPapers(
+            sourceId,
+            semanticDocuments,
+            semanticLookup,
+            5
+        );
+
+        // Each request uses its own file stream.
+        std::ifstream documents(
+            documentsPath,
+            std::ios::binary
+        );
+
+        if (!documents)
+        {
+            throw std::runtime_error(
+                "Could not open document collection."
+            );
+        }
+
+        json results = json::array();
+
+        for (const auto& recommendation : recommendations)
+        {
+            int id = std::stoi(recommendation.docId);
+
+            json paper = readPaper(id, documents);
+
+            results.push_back({
+                {"id", paper.at("id")},
+                {"document_id", id},
+                {"title", paper.at("title")},
+                {"authors", paper.at("authors")},
+                {"year", paper.at("year")},
+                {"url", paper.at("url")},
+                {"similarity", recommendation.similarity}
+            });
+        }
+
+        auto finish = std::chrono::steady_clock::now();
+
+        double elapsed =
+            std::chrono::duration<double, std::milli>(
+                finish - start
+            ).count();
+
+        return {
+            {"available", true},
+            {"source_id", documentId},
+            {"took_ms", elapsed},
+            {"results", results}
+        };
+    }
+
 
     // ==================================================
     // CONSTRUCTOR

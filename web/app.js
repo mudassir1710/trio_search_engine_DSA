@@ -262,6 +262,10 @@ function normalizeResponse(data) {
 
             id: String(paper.id),
 
+            document_id: Number.isInteger(paper.document_id)
+                ? paper.document_id
+                : null,
+
             title: cleanText(paper.title),
 
             authors: cleanText(paper.authors),
@@ -378,6 +382,15 @@ function createPaper(paper, query, index) {
     details.appendChild(abstract);
 
     article.appendChild(details);
+
+    if (
+        Number.isInteger(paper.document_id) &&
+        typeof createSimilarPapers === "function"
+    ) {
+        article.appendChild(
+            createSimilarPapers(paper.document_id)
+        );
+    }
 
     return article;
 }
